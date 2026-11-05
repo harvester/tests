@@ -219,3 +219,9 @@ KUBEOVN_SUBNET_PLURAL = "subnets"
 CNI_GROUP = "k8s.cni.cncf.io"
 CNI_VERSION = "v1"
 CNI_NAD_PLURAL = "network-attachment-definitions"
+
+# Windows RKE2 workers. The image needs Cloudbase-Init, the QEMU guest agent and
+# the Containers feature; Rancher adds its install script to this user data.
+WINDOWS_RKE2_USER_DATA = "#cloud-config\n"
+# Windows containers must match the node's build: ltsc2025 for Server 2025.
+WINDOWS_PROBE_IMAGE = "mcr.microsoft.com/windows/nanoserver:ltsc2025"
