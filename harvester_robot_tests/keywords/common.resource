@@ -9,6 +9,9 @@ Set up test environment
     [Documentation]    Initialize test environment
     Log    Setting up test environment
     common_keywords.init harvester api client    ${HARVESTER_ENDPOINT}    ${HARVESTER_USERNAME}    ${HARVESTER_PASSWORD}
+    Initialize Kubernetes Client
+
+Initialize Kubernetes Client
     common_keywords.init k8s api client
 
 Generate Unique Name
