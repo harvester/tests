@@ -231,6 +231,18 @@ The `.env.example` file contains all available configuration options:
 - `HARVESTER_PASSWORD` - Admin password
 - `SSH_PRIVATE_KEY` - SSH private key (PEM) used to access the Harvester host
   node, e.g. as a jump host to reach VM guests (see `Execute Command In VM`)
+- `CDI_STORAGE_CLASS` - Existing CDI-capable StorageClass (for example, LVM or Longhorn v2)
+  for the [CDI image deletion tests](tests/regression/image/test_image_cdi_deletion.robot#L1).
+  This suite uses the CRD strategy with `KUBECONFIG` and reuses the supplied class.
+  Harvester API credentials are not needed for this suite.
+  Set `OPENSUSE_IMAGE_URL` to a local image mirror when public downloads are slow.
+  The direct golden-PVC case reproduces VM importer output using its imported label
+  and a direct PVC reference; it does not run an external VM import.
+- `CDI_STORAGE_BACKEND` - Set to `lvm` to let the CDI suite prepare and clean up
+  its storage using the existing LVM keywords. Requires an Active, Unprovisioned
+  disk of at least 50 GiB. Defaults to `none`; the suite skips if no existing
+  `CDI_STORAGE_CLASS` or backend is supplied. An existing class takes precedence.
+  See [CDI storage setup](#cdi-storage-setup) for CI and local use.
 - `VLAN_ID` - VLAN ID for network tests
 - `VLAN_NIC` - Network interface for VLAN (default: `mgmt`)
 - `BACKUP_TARGET_NFS_ENDPOINT` - NFS endpoint (`nfs://host/path`) used to
@@ -349,6 +361,9 @@ Run it with:
 
 To add test cases to the baseline, append `pr-baseline` to `Tags` (case level) or `Test Tags` (suite level).
 
+The baseline includes both CDI image deletion cases; see
+[CDI storage setup](#cdi-storage-setup) for their storage requirements.
+
 **Note**: The `run.sh` script automatically:
 - Loads environment variables from `.env` file if it exists
 - Sets up Python path to include the libs directory
@@ -386,6 +401,45 @@ robot --variable WAIT_TIMEOUT:1200 tests/
 # Generate reports in custom directory
 robot --outputdir results/ tests/
 ```
+
+### CDI Storage Setup
+
+The CDI image deletion suite checks protection for both a VM using the golden PVC
+directly and a completed clone PVC. Run it with an existing CDI-capable
+StorageClass from `harvester_robot_tests` with the virtual environment activated:
+
+```bash
+export KUBECONFIG=/path/to/kubeconfig
+export HARVESTER_OPERATION_STRATEGY=crd
+export CDI_STORAGE_CLASS=lvm-cdi
+./run.sh -f tests/regression/image/test_image_cdi_deletion.robot
+```
+
+For automatic LVM setup, unset `CDI_STORAGE_CLASS` and set
+`CDI_STORAGE_BACKEND=lvm` before running the same command. If `run.sh` loads a
+`.env`, use the same settings there. An existing class takes precedence and is
+preserved by teardown.
+
+The [CDI storage keywords](keywords/cdi_storage.resource#L1) enable the LVM addon,
+label Active, Unprovisioned disks of at least 50 GiB with a generated run ID, and
+create the `vg-dm-thin` volume group and a unique node-local StorageClass. Setup
+waits for the CDI StorageProfile's snapshot clone strategy. Missing disks or
+failed preparation fail the suite. The disks must belong to the Harvester cluster
+nodes, including when those nodes are VMs hosted by a CI runner.
+
+Teardown removes the suite's VMs, clone PVCs, and images, then waits for all PVCs
+and PVs using its class to disappear before removing its labelled volume group
+and StorageClass. Remaining volumes cause cleanup to fail and preserve their
+storage. An initially enabled LVM addon stays enabled. This applies to both
+serial Robot and suite-level Pabot runs. Run other suites with their own LVM
+setup separately, since those helpers share the `vg-dm-thin` volume group name.
+
+Harvester CI supplies `CDI_STORAGE_BACKEND=lvm` by default, and both cases run
+under the `pr-baseline` tag without an `E2E-Tests-Files` override. To disable
+automatic preparation, add `E2E-Tests-CDI-Storage: none` to the Harvester PR
+description or select `none` for the manual workflow's `cdi_storage` input.
+Local runs default to `CDI_STORAGE_BACKEND=none`; without an existing class or
+an explicit backend, the suite skips.
 
 ## Test Reports
 
