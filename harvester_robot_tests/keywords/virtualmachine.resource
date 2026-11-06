@@ -33,10 +33,36 @@ Get VM Volumes
     END
     RETURN    ${claim_names}
 
+VM Should Use Only PVC
+    [Arguments]    ${vm_name}    ${pvc_name}
+    ${claims}=    Get VM Volumes    ${vm_name}
+    ${expected}=    Create List    ${pvc_name}
+    Lists Should Be Equal    ${claims}    ${expected}
+
+VM Should Use Golden PVC
+    [Arguments]    ${vm_name}    ${image_name}
+    [Documentation]    Verify an imported VM references the image's golden PVC directly.
+    VM Should Use Only PVC    ${vm_name}    ${image_name}
+    ${metadata}=    volume_keywords.get_volume_metadata    ${image_name}
+    Should Be Equal    ${metadata}[annotations][harvesterhci.io/goldenImage]    true
+    ${result}=    Try Get Vm    ${vm_name}
+    Should Be True    ${result}[success]
+    ${vm}=    Set Variable    ${result}[message]
+    Should Be Equal    ${vm}[metadata][labels][migration.harvesterhci.io/imported]    true
+    Should Be Equal    ${vm}[metadata][annotations][harvesterhci.io/volumeClaimTemplates]    []
+
 VM is deleted
     [Arguments]    ${vm_name}
     [Documentation]    Delete a VM
     vm_keywords.delete vm    ${vm_name}
+
+VM Is Deleted Keeping Volumes
+    [Arguments]    ${vm_name}
+    [Documentation]    Delete only the VM and wait until it is gone, retaining its PVCs.
+    ${result}=    vm_keywords.try_delete_vm    ${vm_name}
+    Should Be True    ${result}[success] or ${result}[code] == 404
+    ...    msg=Failed to delete VM ${vm_name}: ${result}[message]
+    VM should be deleted    ${vm_name}
 
 Stopped VM is created
     [Arguments]    ${vm_name}    ${image_id}    ${cpu}=2    ${memory}=4Gi

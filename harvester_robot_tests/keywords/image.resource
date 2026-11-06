@@ -5,6 +5,7 @@ Library    ../libs/keywords/image_keywords.py
 
 Resource    variables.resource
 Resource    common.resource
+Resource    volume.resource
 
 
 *** Keywords ***
@@ -39,6 +40,15 @@ Delete image by name
     [Arguments]    ${image_name}    ${namespace}=${DEFAULT_NAMESPACE}
     [Documentation]    Delete an image
     image_keywords.delete image    ${image_name}    ${namespace}
+
+Delete CDI Image And Wait
+    [Arguments]    ${image_name}
+    [Documentation]    Delete a CDI image and wait for its golden PVC to be removed.
+    ...    Retry deletion while the webhook cache catches up with consumer removal.
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    Delete image by name    ${image_name}
+    Wait for image deleted by name    ${image_name}
+    Wait Until Volume Is Deleted    ${image_name}
 
 Delete image by display name
     [Arguments]    ${img_display_name}    ${namespace}=${DEFAULT_NAMESPACE}
@@ -199,9 +209,19 @@ Try To Get Image
 
 Try To Delete Image
     [Arguments]    ${image_name}
-    [Documentation]    Attempt to delete an image expected to be missing. Returns result dict.
+    [Documentation]    Attempt to delete an image and return its success, status code, and message.
     ${result}=    image_keywords.try_delete_image    ${image_name}
     RETURN    ${result}
+
+Image Deletion Should Be Blocked
+    [Arguments]    ${result}    ${image_name}    ${consumer}
+    [Documentation]    Check for a 409 naming the consumer and an unset deletionTimestamp.
+    Operation Should Be Rejected    ${result}
+    Should Be Equal As Integers    ${result}[code]    409
+    Should Contain    ${result}[message]    ${consumer}
+    ${metadata}=    image_keywords.get_image_metadata    ${image_name}
+    ${deleting}=    Evaluate    $metadata.get('deletionTimestamp')
+    Should Be Equal    ${deleting}    ${NONE}
 
 Create An Invalid Image File
     [Arguments]    ${file_name}
