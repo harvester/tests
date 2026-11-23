@@ -71,7 +71,7 @@ The installer UI, config-file install and the upgrade path are in [10755-dual-st
      -d '{"clusterRoleName":"cluster-admin","namespace":"default","serviceAccountName":"test-kubeconfig-sa"}' \
      "https://${VIP}/v1/harvester/kubeconfig" | grep -o 'server: [^\\]*'
    ```
-1. Repeat step 3 against `https://[fd00:cafe:4::xxx]/v1/harvester/kubeconfig` and use the file with `kubectl --kubeconfig <file> get nodes`. The PR only recorded the IPv4 result, this IPv6 step is new coverage
+1. Repeat step 3 against `https://[fd00:cafe:4::xxx]/v1/harvester/kubeconfig` and use the file with `kubectl --kubeconfig <file> get nodes`. The `server:` URL is still based on the configured management VIP, not on the request address (see harvester#10945). The PR only recorded the IPv4 result, this IPv6 step is new coverage
 1. Apply these `vip-pools` values (setting is deprecated) with `kubectl patch settings.harvesterhci.io vip-pools --type merge -p '{"value":"{\"default\":\"<value>\"}"}'`: `192.168.100.0/24`, `192.168.100.10-192.168.100.20`, `2001:db8::/120`, `2001:db8::1-2001:db8::ff`, `192.168.100.0/24,2001:db8::/120`, `192.168.100.10-192.168.100.20,2001:db8::1-2001:db8::ff`
 1. Apply `{"testpool":"10.0.0.50-10.0.0.60"}` as the whole value, wait 3 seconds and run `kubectl -n kube-system get configmap kubevip -o jsonpath='{.data}'`
 1. Enable `kubeovn-operator`, create an overlay network, attach a VM (with an IPv6 address) to it and run `kubectl patch addon kubeovn-operator -n kube-system --type merge -p '{"spec":{"enabled":false}}'`
@@ -166,7 +166,7 @@ On a dual-stack cluster KubeVirt configures only IPv4 in the guest (DHCPv4). The
 1. From a node run `ping -6` and `ssh ubuntu@<pod IPv6 of the VM>`, from another pod or VM run `ping -6`, from the guest run `ping -6 -c3 <IPv6 address of a node>`
 1. Optional: run `python3 -m http.server 8080` in the guest and `curl -g "http://[<pod IPv6>]:8080"` from a node
 1. Stop and start the VM and check the addresses and route again
-1. Repeat step 2 to 4 on a VLAN network and on a kube-ovn overlay network and note whether the guest needs manual configuration (the issue says all supported networks are affected)
+1. Repeat the guest configuration and connectivity checks on a VLAN network and a kube-ovn overlay network, replacing the masquerade-only `fd10:0:2::2/120` address and `fd10:0:2::1` gateway with values from each network's configured IPv6 subnet and gateway. Target the VM's IPv6 address on that network rather than its management pod IP, and record whether network-specific cloud-init is needed
 
 ### Negative scenarios
 Previous setting values must stay in place after each rejected request.
@@ -188,7 +188,7 @@ Previous setting values must stay in place after each rejected request.
 
 ### Cluster A: IPv4-only regression
 1. The node state matches the "IPv4 only" column of the install plan, before and after the reboot
-1. Every service is `SingleStack` `[IPv4]` with one cluster IP and the nodes have only an IPv4 `InternalIP`, before and after enabling the addons
+1. Every service has only the IPv4 family, and every non-headless service has one IPv4 cluster IP; nodes have only an IPv4 `InternalIP`, before and after enabling the addons. Bundled services (for example `rke2-metrics-server`, `rke2-traefik`) may retain `PreferDualStack` while allocating only IPv4
 1. `22-addons.yaml` has `ipFamilyPolicy: SingleStack`, `netStack: ipv4` and no `dualStack:` block; all addon services (including `kube-ovn-*`, `ovn-*`, `pcidevices-webhook`) are `SingleStack` `[IPv4]`
 1. The IPv4 networks are accepted, pools such as `192.168.100.0-24` exist and Longhorn instance managers get an IPv4 `lhnet1` address
 1. The VMI has one IPv4 address and the guest has no global IPv6 address
@@ -219,7 +219,7 @@ Previous setting values must stay in place after each rejected request.
 1. Charts render `SingleStack` by default and `PreferDualStack` with the value set; `networking.netStack` defaults to `ipv4`; the generated addon template keeps the `{{- if .IsDualStackEnabled }}` blocks, which are resolved on the node at install time
 
 ### Cluster B: VIP and kubeconfig
-1. The IPv4 form is unchanged; the IPv6 server is `https://[<ipv6>]:6443/` with brackets and the kubeconfig works
+1. Requests over either address family produce a kubeconfig whose server uses the configured management VIP (`https://<IPv4 VIP>:6443` on these IPv4-first clusters), and the kubeconfig works
 1. All six `vip-pools` values are accepted and the kubevip configmap contains `{"range-testpool":"10.0.0.50-10.0.0.60"}`
 1. Disabling `kubeovn-operator` is rejected with `kubeovn-operator addon cannot be disabled as VMs attached to overlay network ... are still in use`, also when the VM only has an IPv6 address
 

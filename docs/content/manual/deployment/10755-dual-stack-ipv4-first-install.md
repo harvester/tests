@@ -50,10 +50,10 @@ Dual-stack expectations vs IPv4-only expectations:
 |---|---|---|
 | `sudo sysctl -n net.ipv6.conf.{all,default,lo}.disable_ipv6` | `0` | `1` |
 | `cat /etc/sysctl.d/zz-harvester-enable-ipv6.conf` | three keys `= 0`, header `dual-stack install` | three keys `= 1`, header `IPv4-only install` |
-| `ip -6 -o addr show dev mgmt-br scope global` | at least one SLAAC/DHCPv6 address | empty |
-| `nmcli -t -f NAME,DEVICE connection show --active` to find the profile of device `mgmt-br`, then `nmcli -g ipv6.method connection show <NAME>` (same for the VLAN device when a VLAN is used) | `auto` (`addr-gen-mode=stable-privacy`, `ip6-privacy=0`) | `disabled` |
+| `ip -6 -o addr show dev <mgmt device> scope global` (`<mgmt device>` is the interface holding the node's management IPv4 address: `mgmt-br`, or its VLAN device on a tagged management network) | at least one SLAAC/DHCPv6 address | empty |
+| `nmcli -t -f NAME,DEVICE connection show --active` to find the profile of `<mgmt device>`, then `nmcli -g ipv6.method connection show <NAME>` | `auto` (`addr-gen-mode=stable-privacy`, `ip6-privacy=0`) | `disabled` |
 | `kubectl get node -o jsonpath='{.items[*].spec.podCIDRs}'` | one IPv4 + one IPv6 range per node | IPv4 only |
-| `kubectl get svc kubernetes -o jsonpath='{.spec.ipFamilies}'` | `["IPv4","IPv6"]` | `["IPv4"]` |
+| `kubectl get svc kubernetes -o jsonpath='{.spec.ipFamilies}'` | `["IPv4"]` (the default `kubernetes` API Service is always single-stack) | `["IPv4"]` |
 | `kubectl -n kube-system get svc rke2-coredns-rke2-coredns -o jsonpath='{.spec.clusterIPs}'` | IPv4 + IPv6 DNS | IPv4 only |
 
 1. Reboot a node: all of the above still hold (sysctl is persisted, not just applied at runtime).

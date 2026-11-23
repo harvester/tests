@@ -29,7 +29,7 @@ v1.9 installers always wrote `/etc/sysctl.d/zz-harvester-enable-ipv6.conf` (`dis
    * `sudo cat /oem/91_ipv6_sysctl.yaml` exists and contains `Written by harvester upgrade (IPv4-only install)`
    * `sudo sysctl -n net.ipv6.conf.{all,default,lo}.disable_ipv6` -> `1`
    * `cat /etc/sysctl.d/zz-harvester-enable-ipv6.conf` -> three keys `= 1`
-   * `ip -6 -o addr show scope global` -> empty; the NetworkManager profile of device `mgmt-br` (`nmcli -t -f NAME,DEVICE connection show --active`, then `nmcli -g ipv6.method connection show <NAME>`) -> `disabled`
+   * `ip -6 -o addr show scope global` -> empty; the NetworkManager profile of the management device, i.e. the interface holding the node's management IPv4 address (`mgmt-br`, or its VLAN device on a tagged management network) (`nmcli -t -f NAME,DEVICE connection show --active`, then `nmcli -g ipv6.method connection show <NAME>`) -> `disabled`
 1. Reboot a node a second time: values remain `1` (persisted by the OEM file, not applied once).
 1. Automated equivalent: `test_verify_ipv6_state` in `harvester_e2e_tests/integrations/test_upgrade.py` (it runs after the nodes are upgraded and is skipped when the upgrade target is older than v1.10).
 
@@ -40,7 +40,7 @@ v1.9 installers always wrote `/etc/sysctl.d/zz-harvester-enable-ipv6.conf` (`dis
 1. Live migrate both VMs to another node and repeat steps 2 and 3
 1. Check the networks: the cluster network config, `vlan100` and the NADs in `harvester-system` are unchanged; `kubectl get settings.harvesterhci.io storage-network vm-migration-network` shows the same values as before; `kubectl -n kube-system get ippools.whereabouts.cni.cncf.io` still lists the IPv4 pools; the Longhorn instance managers have their `lhnet1` address
 1. Check the addons: `kubectl get addons.harvesterhci.io -A` shows the same addons enabled, the addon pods are Running and the chart versions moved to the v1.10 ones
-1. The cluster stays single-stack. Run the service helper into `after.txt` and `diff before.txt after.txt`: every service is `SingleStack` `[IPv4]`; nodes have only an IPv4 `InternalIP`
+1. The cluster stays single-stack. Run the service helper into `after.txt` and `diff before.txt after.txt`: every service has only the IPv4 family and every non-headless service has one IPv4 cluster IP (bundled services may retain `PreferDualStack`); nodes have only an IPv4 `InternalIP`
 1. Try to set `rangeV6` on `storage-network`; it is rejected with `rangeV6 is not supported: this cluster was not installed with dual-stack (IPv4+IPv6) networking`
 1. Reboot the node that hosts `vm-vlan`; the VM comes back with the same IP
 
