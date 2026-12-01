@@ -118,11 +118,11 @@ class VM(Base):
     def get_annotations(self, vm_name):
         return self.vm.get_annotations(vm_name)
 
-    def write_data(self, vm_name, data_size_mb):
-        return self.vm.write_data(vm_name, data_size_mb)
+    def write_data(self, vm_name, data_size_mb, username, **kwargs):
+        return self.vm.write_data(vm_name, data_size_mb, username, **kwargs)
 
-    def get_data_checksum(self, vm_name):
-        return self.vm.get_data_checksum(vm_name)
+    def get_data_checksum(self, vm_name, username, **kwargs):
+        return self.vm.get_data_checksum(vm_name, username, **kwargs)
 
     def create_snapshot(self, vm_name, snapshot_name):
         return self.vm.create_snapshot(vm_name, snapshot_name)
