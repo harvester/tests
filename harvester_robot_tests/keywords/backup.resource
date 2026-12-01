@@ -8,6 +8,7 @@ Library          pabot.PabotLib
 
 *** Keywords ***
 Backup target is configured
+    [Arguments]    ${third_party}=${FALSE}
     [Documentation]    Configure NFS or S3 from BACKUP_TARGET_ENDPOINT.
     ...    A nonempty BACKUP_TARGET_NFS_ENDPOINT overrides that endpoint for compatibility.
     ...    Without either endpoint, reuse the current target or skip if absent.
@@ -19,23 +20,23 @@ Backup target is configured
     TRY
         IF    $BACKUP_TARGET_ENDPOINT
             backup_keywords.configure_backup_target    ${BACKUP_TARGET_ENDPOINT}
-            ...    ${BACKUP_TARGET_BUCKET_NAME}    ${BACKUP_TARGET_BUCKET_REGION}
+            ...    ${BACKUP_TARGET_BUCKET_NAME}    ${BACKUP_TARGET_BUCKET_REGION}    ${third_party}
         ELSE
             ${configured}=    backup_keywords.has_backup_target
             IF    not $configured
                 Skip    No backup target configured and neither backup endpoint is set
             END
         END
-        Backup target should be ready    ${BACKUP_TARGET_ENDPOINT}
+        Backup target should be ready    ${BACKUP_TARGET_ENDPOINT}    ${third_party}
     FINALLY
         Release Lock    harvester-backup-target
     END
 
 Backup target should be ready
-    [Arguments]    ${endpoint}=${EMPTY}
+    [Arguments]    ${endpoint}=${EMPTY}    ${third_party}=${FALSE}
     [Documentation]    Wait for the target and for S3 keys to move into the Longhorn secret.
     Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
-    ...    backup_keywords.check_backup_target    ${endpoint}
+    ...    backup_keywords.check_backup_target    ${endpoint}    ${third_party}
 
 Reset backup target after run
     [Documentation]    Run only after every suite finishes; preserve targets we did not create.
@@ -43,9 +44,9 @@ Reset backup target after run
     backup_keywords.reset_backup_target
 
 VM backup is created
-    [Arguments]    ${vm_name}    ${backup_name}
+    [Arguments]    ${vm_name}    ${backup_name}    ${backup_type}=backup
     [Documentation]    Create a backup of the VM
-    backup_keywords.create_backup    ${vm_name}    ${backup_name}
+    backup_keywords.create_backup    ${vm_name}    ${backup_name}    ${backup_type}
 
 VM backup creation should be rejected
     [Arguments]    ${vm_name}    ${backup_name}    ${error_pattern}
@@ -64,9 +65,9 @@ VM backup is deleted
     backup_keywords.delete_backup    ${backup_name}
 
 Backup should be deleted
-    [Arguments]    ${backup_name}
+    [Arguments]    ${backup_name}    ${timeout}=300
     [Documentation]    Wait until the backup is removed
-    backup_keywords.wait_for_backup_deleted    ${backup_name}
+    backup_keywords.wait_for_backup_deleted    ${backup_name}    ${timeout}
 
 Backup is restored to new VM
     [Arguments]    ${backup_name}    ${restore_name}    ${new_vm_name}

@@ -54,12 +54,14 @@ class TestBackupTarget(unittest.TestCase):
             target = json.loads(value)
             if target['type'] == 's3':
                 target['accessKeyId'] = target['secretAccessKey'] = ''
+                if 'thirdPartyRepositoryPassword' in target:
+                    target['thirdPartyRepositoryPassword'] = ''
             value = json.dumps(target)
         self.resource['value'] = value
         return deepcopy(self.resource)
 
     def run_setup(self, endpoint='', bucket='harvester-e2e', region='us-east-1', timeout='0s',
-                  nfs_endpoint=None):
+                  nfs_endpoint=None, third_party=False):
         suite = Path(self.directory.name) / 'backup.robot'
         output = Path(self.directory.name) / 'output.xml'
         suite.write_text(
@@ -67,7 +69,7 @@ class TestBackupTarget(unittest.TestCase):
             f'Resource    {ROOT / "keywords" / "backup.resource"}\n'
             '*** Test Cases ***\n'
             'Configure Shared Backup Target\n'
-            '    Backup target is configured\n'
+            f'    Backup target is configured    third_party=${{{str(third_party).upper()}}}\n'
             '    Log Variables\n'
         )
         with patch.object(backup_keywords, 'setting', new_callable=PropertyMock) as mock, \
@@ -103,6 +105,55 @@ class TestBackupTarget(unittest.TestCase):
         self.cleanup_target()
         self.assertEqual(self.setting.update.call_args.args, ('backup-target', ''))
         self.assertEqual(self.resource['value'], '')
+
+    def test_third_party_password_is_private_and_masked(self):
+        self.credentials['BACKUP_TARGET_REPOSITORY_PASSWORD'] = 'repository-test-password'
+        self.env.update(self.credentials)
+        result = self.run_setup(self.endpoint, third_party=True)
+        self.assertEqual(result.status, 'PASS', result.message)
+        supplied = json.loads(self.setting.update.call_args.args[1])
+        self.assertTrue(supplied['thirdPartyBackupEnabled'])
+        self.assertEqual(supplied['thirdPartyRepositoryPassword'], 'repository-test-password')
+        self.assertEqual(json.loads(self.resource['value'])['thirdPartyRepositoryPassword'], '')
+        self.assertNotIn('thirdPartyRepositoryPassword', json.loads(self.state.read_text()))
+        self.cleanup_target()
+        self.assertEqual(self.resource['value'], '')
+
+    def test_third_party_requires_s3_and_password(self):
+        for endpoint in (self.endpoint, 'nfs://server:/backup'):
+            with self.subTest(endpoint=endpoint):
+                result = self.run_setup(endpoint, third_party=True)
+                self.assertEqual(result.status, 'FAIL')
+                self.setting.update.assert_not_called()
+
+    def test_does_not_enable_third_party_on_an_existing_target(self):
+        self.resource['value'] = json.dumps(self.target)
+        result = self.run_setup(self.endpoint, third_party=True)
+        self.assertEqual(result.status, 'FAIL')
+        self.setting.update.assert_not_called()
+
+    def test_existing_enabled_target_is_reused(self):
+        self.resource['value'] = json.dumps(dict(self.target, thirdPartyBackupEnabled=True))
+        result = self.run_setup(self.endpoint, third_party=True)
+        self.assertEqual(result.status, 'PASS', result.message)
+        self.cleanup_target()
+        self.setting.update.assert_not_called()
+
+    def test_unmasked_repository_password_is_not_ready(self):
+        self.resource['value'] = json.dumps(dict(
+            self.target, thirdPartyBackupEnabled=True, thirdPartyRepositoryPassword='pending'))
+        result = self.run_setup(self.endpoint, third_party=True)
+        self.assertEqual(result.status, 'FAIL')
+        self.assertIn('mask the repository password', result.message)
+
+    def test_repository_password_is_redacted_from_errors(self):
+        password = 'private-repository-password'
+        self.credentials['BACKUP_TARGET_REPOSITORY_PASSWORD'] = password
+        self.env.update(self.credentials)
+        self.setting.update.side_effect = RuntimeError(password)
+        result = self.run_setup(self.endpoint, third_party=True)
+        self.assertEqual(result.status, 'FAIL')
+        self.assertIn('Failed to configure', result.message)
 
     def test_nfs_setup_and_cleanup(self):
         result = self.run_setup('nfs://server:/backup')

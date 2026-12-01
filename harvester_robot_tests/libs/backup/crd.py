@@ -31,7 +31,8 @@ class CRD(Base):
         super().__init__()
         self.retry_count, self.retry_interval = get_retry_count_and_interval()
 
-    def create(self, vm_name, backup_name, namespace=DEFAULT_NAMESPACE):
+    def create(self, vm_name, backup_name, namespace=DEFAULT_NAMESPACE,
+               backup_type=BACKUP_TYPE_BACKUP):
         """Create a VirtualMachineBackup for the given VM"""
         logging(f"Creating VirtualMachineBackup {namespace}/{backup_name} "
                 f"for VM {vm_name}")
@@ -43,7 +44,7 @@ class CRD(Base):
                 "namespace": namespace
             },
             "spec": {
-                "type": BACKUP_TYPE_BACKUP,
+                "type": backup_type,
                 "source": {
                     "apiGroup": KUBEVIRT_API_GROUP,
                     "kind": "VirtualMachine",

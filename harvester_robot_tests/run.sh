@@ -114,6 +114,16 @@ fi
 INCLUDE_TAG_LOWER=${INCLUDE_TAG_VALUE,,}
 STRATEGY_LOWER=${STRATEGY,,}
 
+# This suite configures an enabled S3 target and owns optional LVM storage.
+# CI runs it separately after pr-baseline; broad regression runs must not
+# schedule it alongside other suites that mutate those cluster-wide settings.
+EXCLUDE_THIRD_PARTY=true
+if [[ "$TEST_FILE" == *"test_vm_backup_third_party.robot"* ]] ||
+   [[ "$INCLUDE_TAG_LOWER" == *"third-party-backup"* ]] ||
+   [[ "$INCLUDE_TAG_LOWER" == restic || "$INCLUDE_TAG_LOWER" == kopia ]]; then
+    EXCLUDE_THIRD_PARTY=""
+fi
+
 if [[ "$TEST_FILE" == *"addon/lvm"* ]] || [[ "$INCLUDE_TAG_LOWER" == *"lvm"* ]]; then
     LVM_REQUESTED=true
 fi
@@ -182,6 +192,7 @@ ROBOT_CMD="$ROBOT_CMD --consolecolors on"
 [ -n "$INCLUDE_TAG" ] && ROBOT_CMD="$ROBOT_CMD $INCLUDE_TAG"
 [ -n "$EXCLUDE_TAG" ] && ROBOT_CMD="$ROBOT_CMD $EXCLUDE_TAG"
 [ -n "$EXCLUDE_LVM" ] && ROBOT_CMD="$ROBOT_CMD --exclude lvm"
+[ -n "$EXCLUDE_THIRD_PARTY" ] && ROBOT_CMD="$ROBOT_CMD --exclude third-party-backup"
 [ -n "$VARIABLES" ] && ROBOT_CMD="$ROBOT_CMD $VARIABLES"
 
 # Add test path - if TEST_FILE is specified, use it; otherwise use tests/ directory

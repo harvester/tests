@@ -1,6 +1,7 @@
 """Exercise guest data commands and the backup suite with local disk fixtures."""
 
 import hashlib
+from contextlib import ExitStack
 from io import BytesIO, StringIO
 import os
 from pathlib import Path
@@ -21,6 +22,8 @@ except ModuleNotFoundError as error:
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'libs' / 'keywords'))
 from backup_keywords import backup_keywords  # noqa E402
+from third_party_backup_keywords import third_party_backup_keywords  # noqa E402
+from common_keywords import common_keywords  # noqa E402
 from vm_keywords import vm_keywords  # noqa E402
 from utility import ssh  # noqa E402
 from vm import VM  # noqa E402
@@ -100,7 +103,8 @@ class TestVMData(unittest.TestCase):
     def run_backup_suite(self, fault, expected):
         backend = Mock()
 
-        def backup(*_):
+        def backup(*_, backup_type="backup"):
+            self.assertEqual(backup_type, "backup")
             backend.data = self.data_path('source').read_bytes()
 
         def restore_new(*_):
@@ -135,6 +139,61 @@ class TestVMData(unittest.TestCase):
         self.assertEqual(len(failures), expected, failures)
         for message in failures:
             self.assertIn('differs from the backup', message)
+
+    def test_third_party_suite_detects_bad_restores(self):
+        for engine in ('restic', 'kopia'):
+            for fault in (None, 'new', 'replace'):
+                with self.subTest(engine=engine, fault=fault):
+                    self.run_third_party_suite(engine, fault)
+
+    def run_third_party_suite(self, engine, fault):
+        backend, checks = Mock(), Mock()
+        (self.path / 'restored-source').mkdir(exist_ok=True)
+
+        def backup(*_, backup_type):
+            self.assertEqual(backup_type, engine)
+            backend.data = self.data_path('source').read_bytes()
+
+        def restore_new(*_):
+            data = b'corrupted' if fault == 'new' else backend.data
+            self.data_path('restored-source').write_bytes(data)
+
+        def restore_replace(*_):
+            self.assertNotEqual(self.data_path('source').read_bytes(), backend.data)
+            if fault != 'replace':
+                self.data_path('source').write_bytes(backend.data)
+
+        backend.create.side_effect = backup
+        backend.restore_to_new_vm.side_effect = restore_new
+        backend.restore_replace_vm.side_effect = restore_replace
+        checks.parent.return_value = {'metadata': {'uid': 'parent-uid'}}
+        suite = RobotSuite.from_file_system(str(
+            ROOT / 'tests/regression/backup/test_vm_backup_third_party.robot'))
+        suite.configure(include_tags=[engine])
+        suite.setup.name = suite.teardown.name = 'No Operation'
+        with ExitStack() as patches:
+            patches.enter_context(patch.object(backup_keywords, 'backup', backend))
+            patches.enter_context(patch.object(third_party_backup_keywords, 'checks', checks))
+            patches.enter_context(patch.object(common_keywords, 'generate_name_with_suffix',
+                                               autospec=True, return_value='source'))
+            create = patches.enter_context(patch.object(VM, 'create'))
+            for method in ('delete', 'wait_for_deleted', 'wait_for_running',
+                           'wait_for_ip_addresses', 'stop', 'wait_for_stopped'):
+                patches.enter_context(patch.object(VM, method))
+            patches.enter_context(patch.object(vm_keywords, 'wait_for_vm_cloudinit_done',
+                                               autospec=True))
+            result = suite.run(variable=['CDI_STORAGE_CLASS:lvm'], output='NONE', log='NONE',
+                               report='NONE', stdout=StringIO(), stderr=StringIO())
+        self.assertEqual(result.statistics.total.total, 1)
+        self.assertEqual(create.call_args.kwargs['boot_access_mode'], 'ReadWriteOnce')
+        test = result.suite.tests[0]
+        if fault:
+            self.assertTrue(test.failed, test.message)
+            self.assertIn('differs from the backup', test.message)
+        else:
+            self.assertTrue(test.passed, test.message)
+        backend.delete.assert_called_with('backup-source')
+        backend.delete_restore.assert_has_calls([call('new-source'), call('replace-source')])
 
 
 class TestGuestCommand(unittest.TestCase):

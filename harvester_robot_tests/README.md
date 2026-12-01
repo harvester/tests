@@ -730,3 +730,55 @@ When contributing new tests:
 5. Update this README if adding new features
 6. For CRD strategy, test with `kubectl` access
 7. For REST strategy, test with API credentials
+
+## Restic/Kopia backup and restore on LVM
+
+The [third-party backup suite](tests/regression/backup/test_vm_backup_third_party.robot)
+is Phase 1 of [VM backup E2E coverage](https://github.com/harvester/harvester/issues/10567).
+It requires the controller, webhook and CRDs from Harvester
+[#12013](https://github.com/harvester/harvester/pull/12013) and
+[#12383](https://github.com/harvester/harvester/pull/12383), including restore volume sizes.
+The shared setup comes from tests [#3092](https://github.com/harvester/tests/pull/3092)
+and the CDI/LVM helpers in [#3040](https://github.com/harvester/tests/pull/3040).
+
+For each engine it backs up a running LVM Block VM, restores to a new VM,
+then changes the original data and restores over the original VM. Both restores
+must match the original guest SHA-256. It also checks password-change admission,
+Job/Secret namespace and ownership, secretKeyRef credentials, disabled API tokens,
+restore progress, exact destination PV binding, reclaim-policy restoration, and
+cleanup of tracked temporary resources. This phase does not inject crashes or
+exercise the 30-minute stale-lock recovery path.
+
+Run it **separately** from other backup or LVM suites. It is deliberately outside
+`pr-baseline` and excluded from broad `run.sh` selections; Harvester CI invokes
+it after baseline and before explicitly requested extra suites. Do not use
+Pabot test-level splitting: the suite owns shared storage and repository setup.
+
+Use the existing S3 and node SSH environment described above. Additionally:
+
+```bash
+export CDI_STORAGE_BACKEND=lvm
+read -rsp 'Repository password: ' BACKUP_TARGET_REPOSITORY_PASSWORD
+export BACKUP_TARGET_REPOSITORY_PASSWORD
+printf '\n'
+./run.sh -S crd -W \
+  -f tests/regression/backup/test_vm_backup_third_party.robot \
+  -d /tmp/harvester-third-party-backup
+```
+
+Supply both AWS credentials even when reusing a target: the admission test
+resubmits them without exposing them as Robot arguments. A pre-existing target
+must already be the matching S3 target with third-party backups enabled; the
+suite refuses to enable or replace someone else's target. An empty target is
+configured using the repository password from the environment and is reset by
+`run.sh` after the suite. Saved Setting credentials must be masked before testing.
+
+Set `CDI_STORAGE_CLASS` to reuse an existing LVM class with Block support and
+`reclaimPolicy: Delete`, or leave it empty to provision LVM using the existing
+CDI helper (an Active, Unprovisioned disk of at least 50 GiB is required).
+The suite restores its CSI snapshot-class registration and removes only storage
+it created, after its VMs, image, PVCs and PVs are gone. If cleanup fails, storage
+is retained rather than deprovisioning a volume still in use.
+
+Local unit and dry-run checks do not validate a live backup. CI/lab reports must
+be checked before this development coverage is considered validated.
