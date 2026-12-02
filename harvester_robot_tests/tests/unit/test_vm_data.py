@@ -148,6 +148,7 @@ class TestVMData(unittest.TestCase):
 
     def run_third_party_suite(self, engine, fault):
         backend, checks = Mock(), Mock()
+        vms = {'source', 'restored-source'}
         (self.path / 'restored-source').mkdir(exist_ok=True)
 
         def backup(*_, backup_type):
@@ -163,9 +164,16 @@ class TestVMData(unittest.TestCase):
             if fault != 'replace':
                 self.data_path('source').write_bytes(backend.data)
 
+        def check_target_removed(restore, *_):
+            target = 'restored-source' if restore == 'new-source' else 'source'
+            if target in vms:
+                raise AssertionError(f'Restore target VM {target} still exists')
+
         backend.create.side_effect = backup
         backend.restore_to_new_vm.side_effect = restore_new
         backend.restore_replace_vm.side_effect = restore_replace
+        backend.delete_restore.side_effect = check_target_removed
+        checks.check_absent.side_effect = check_target_removed
         checks.parent.return_value = {'metadata': {'uid': 'parent-uid'}}
         suite = RobotSuite.from_file_system(str(
             ROOT / 'tests/regression/backup/test_vm_backup_third_party.robot'))
@@ -177,12 +185,14 @@ class TestVMData(unittest.TestCase):
             patches.enter_context(patch.object(common_keywords, 'generate_name_with_suffix',
                                                autospec=True, return_value='source'))
             create = patches.enter_context(patch.object(VM, 'create'))
-            for method in ('delete', 'wait_for_deleted', 'wait_for_running',
+            patches.enter_context(patch.object(VM, 'delete', side_effect=vms.discard))
+            for method in ('wait_for_deleted', 'wait_for_running',
                            'wait_for_ip_addresses', 'stop', 'wait_for_stopped'):
                 patches.enter_context(patch.object(VM, method))
             patches.enter_context(patch.object(vm_keywords, 'wait_for_vm_cloudinit_done',
                                                autospec=True))
-            result = suite.run(variable=['CDI_STORAGE_CLASS:lvm'], output='NONE', log='NONE',
+            result = suite.run(variable=['CDI_STORAGE_CLASS:lvm', 'WAIT_TIMEOUT:0'],
+                               output='NONE', log='NONE',
                                report='NONE', stdout=StringIO(), stderr=StringIO())
         self.assertEqual(result.statistics.total.total, 1)
         self.assertEqual(create.call_args.kwargs['boot_access_mode'], 'ReadWriteOnce')
@@ -194,6 +204,7 @@ class TestVMData(unittest.TestCase):
             self.assertTrue(test.passed, test.message)
         backend.delete.assert_called_with('backup-source')
         backend.delete_restore.assert_has_calls([call('new-source'), call('replace-source')])
+        self.assertFalse(vms)
 
 
 class TestGuestCommand(unittest.TestCase):

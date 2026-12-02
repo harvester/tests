@@ -24,6 +24,14 @@ class ThirdPartyTests(unittest.TestCase):
         self.checks.batch = Mock()
         self.parent = {'metadata': {'name': 'backup', 'namespace': 'default', 'uid': 'parent-uid'}}
         self.checks.parent = Mock(return_value=self.parent)
+        for listing in (self.checks.batch.list_job_for_all_namespaces,
+                        self.checks.core.list_pod_for_all_namespaces,
+                        self.checks.core.list_persistent_volume_claim_for_all_namespaces,
+                        self.checks.core.list_namespaced_secret):
+            listing.return_value = SimpleNamespace(items=[])
+        snapshots = patch('backup.third_party.list_cluster_cr', return_value={'items': []})
+        snapshots.start()
+        self.addCleanup(snapshots.stop)
 
     def fixtures(self, engine):
         keys = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', engine.upper() + '_PASSWORD']
@@ -94,20 +102,24 @@ class ThirdPartyTests(unittest.TestCase):
         with self.assertRaises(ApiException):
             self.checks.check_absent('restore', 'VirtualMachineRestore')
 
-    def test_handoff_validates_exact_claim_and_reclaim_policy(self):
+    def restore_fixture(self, namespace='default'):
         volume = {'volumeSize': 1024, 'progress': 100, 'persistentVolumeClaimSpec': {
-            'metadata': {'name': 'destination', 'namespace': 'default'}}}
+            'metadata': {'name': 'destination', 'namespace': namespace}}}
         self.checks.parent.return_value = {
             'status': {'complete': True, 'progress': 100, 'restores': [volume]}}
         pvc = SimpleNamespace(
-            metadata=SimpleNamespace(name='destination', namespace='default', uid='pvc-uid'),
+            metadata=SimpleNamespace(name='destination', namespace=namespace, uid='pvc-uid'),
             status=SimpleNamespace(phase='Bound'),
             spec=SimpleNamespace(volume_mode='Block', storage_class_name='lvm', volume_name='pv'))
         pv = SimpleNamespace(spec=SimpleNamespace(
-            claim_ref=SimpleNamespace(name='destination', namespace='default', uid='pvc-uid'),
+            claim_ref=SimpleNamespace(name='destination', namespace=namespace, uid='pvc-uid'),
             persistent_volume_reclaim_policy='Delete'))
         self.checks.core.read_namespaced_persistent_volume_claim.return_value = pvc
         self.checks.core.read_persistent_volume.return_value = pv
+        return pvc, pv
+
+    def test_handoff_validates_exact_claim_and_reclaim_policy(self):
+        _, pv = self.restore_fixture()
         self.checks.check_restore('restore', 'lvm')
         pv.spec.claim_ref.uid = 'staging-uid'
         with self.assertRaisesRegex(AssertionError, 'exact destination'):
@@ -116,6 +128,61 @@ class ThirdPartyTests(unittest.TestCase):
         pv.spec.persistent_volume_reclaim_policy = 'Retain'
         with self.assertRaisesRegex(AssertionError, 'original reclaim'):
             self.checks.check_restore('restore', 'lvm')
+
+    def test_cleanup_keeps_verified_destination_claims(self):
+        for namespace in ('default', 'harvester-system'):
+            with self.subTest(namespace=namespace):
+                pvc, _ = self.restore_fixture(namespace)
+                self.checks.check_restore('restore', 'lvm')
+                self.checks.core.list_persistent_volume_claim_for_all_namespaces.return_value = (
+                    SimpleNamespace(items=[pvc]))
+                self.checks.check_cleanup('parent-uid')
+
+    def test_cleanup_rejects_staging_and_recreated_claims(self):
+        destination, _ = self.restore_fixture()
+        self.checks.check_restore('restore', 'lvm')
+        for namespace, name in (('harvester-system', 'stage'), ('default', 'destination')):
+            with self.subTest(namespace=namespace, name=name):
+                leftover = deepcopy(destination)
+                leftover.metadata = SimpleNamespace(namespace=namespace, name=name, uid='other')
+                self.checks.core.list_persistent_volume_claim_for_all_namespaces.return_value = (
+                    SimpleNamespace(items=[destination, leftover]))
+                with self.assertRaisesRegex(AssertionError, f'PVC.*{namespace}/{name}'):
+                    self.checks.check_cleanup('parent-uid')
+
+    def test_failed_handoff_does_not_exempt_a_claim(self):
+        pvc, pv = self.restore_fixture()
+        pv.spec.claim_ref.uid = 'other'
+        with self.assertRaises(AssertionError):
+            self.checks.check_restore('restore', 'lvm')
+        self.checks.core.list_persistent_volume_claim_for_all_namespaces.return_value = (
+            SimpleNamespace(items=[pvc]))
+        with self.assertRaisesRegex(AssertionError, 'PVC.*default/destination'):
+            self.checks.check_cleanup('parent-uid')
+
+    def test_cleanup_reports_remaining_jobs_and_pods(self):
+        metadata = SimpleNamespace(namespace='harvester-system', name='transfer')
+        resource = SimpleNamespace(metadata=metadata)
+        for kind, listing in (('Job', self.checks.batch.list_job_for_all_namespaces),
+                              ('Pod', self.checks.core.list_pod_for_all_namespaces)):
+            with self.subTest(kind=kind):
+                listing.return_value = SimpleNamespace(items=[resource])
+                with self.assertRaisesRegex(AssertionError, f'{kind}.*harvester-system/transfer'):
+                    self.checks.check_cleanup('parent-uid')
+                listing.return_value = SimpleNamespace(items=[])
+
+    @patch('backup.crd.delete_cr')
+    def test_deletion_accepts_only_not_found(self, delete):
+        backup = CRD()
+        for method in (backup.delete, backup.delete_restore):
+            with self.subTest(method=method.__name__):
+                delete.side_effect = ApiException(status=404)
+                method('missing')
+                for status in (403, 409, 422, 500):
+                    delete.side_effect = ApiException(status=status)
+                    with self.assertRaises(ApiException) as raised:
+                        method('existing')
+                    self.assertEqual(raised.exception.status, status)
 
 
 if __name__ == '__main__':

@@ -23,6 +23,7 @@ class ThirdParty:
         self.batch = client.BatchV1Api()
         self.storage = client.StorageV1Api()
         self.job_uids = set()
+        self.destination_uids = set()
 
     def parent(self, name, kind):
         plurals = {'VirtualMachineBackup': VIRTUALMACHINEBACKUP_PLURAL,
@@ -125,14 +126,19 @@ class ThirdParty:
             assert pv.spec.persistent_volume_reclaim_policy == 'Delete', (
                 'Handoff must restore the original reclaim policy'
             )
+            self.destination_uids.add(pvc.metadata.uid)
 
     def check_cleanup(self, uid):
         assert uid, 'Cleanup checks require a parent UID'
         selector = f'{PARENT_UID}={uid}'
-        for listing in (self.batch.list_job_for_all_namespaces,
-                        self.core.list_pod_for_all_namespaces,
-                        self.core.list_persistent_volume_claim_for_all_namespaces):
-            assert not listing(label_selector=selector).items, 'Temporary workloads remain'
+        for kind, listing in (('Job', self.batch.list_job_for_all_namespaces),
+                              ('Pod', self.core.list_pod_for_all_namespaces)):
+            self._check_removed(listing(label_selector=selector).items, kind)
+        claims = self.core.list_persistent_volume_claim_for_all_namespaces(
+            label_selector=selector).items
+        # Destination claims keep parent tracking after handoff and belong to the VM.
+        remaining = [pvc for pvc in claims if pvc.metadata.uid not in self.destination_uids]
+        self._check_removed(remaining, 'PVC')
         for plural in ('volumesnapshots', 'volumesnapshotcontents'):
             snapshots = list_cluster_cr('snapshot.storage.k8s.io', 'v1', plural, selector)
             assert not snapshots.get('items'), 'Temporary snapshot resources remain'
@@ -142,3 +148,8 @@ class ThirdParty:
             assert not any(owner.uid in self.job_uids for owner in owners), (
                 'An observed Job credential Secret has not been garbage collected'
             )
+
+    @staticmethod
+    def _check_removed(resources, kind):
+        names = [f'{item.metadata.namespace}/{item.metadata.name}' for item in resources]
+        assert not names, f'Temporary {kind} resources remain: {", ".join(names)}'

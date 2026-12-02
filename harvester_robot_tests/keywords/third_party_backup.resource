@@ -60,15 +60,17 @@ Third Party Workloads Should Be Removed
     ...    third_party_backup_keywords.check_workload_cleanup    ${uid}
 
 Cleanup Third Party Case
+    [Tags]    robot:recursive-stop-on-failure
     [Arguments]    ${name}
+    # The restore webhook requires its target VM to be deleted first.
+    FOR    ${vm}    IN    restored-${name}    ${name}
+        VM is deleted    ${vm}
+        VM should be deleted    ${vm}
+    END
     FOR    ${restore}    IN    new-${name}    replace-${name}
-        Run Keyword And Ignore Error    Restore is deleted    ${restore}
+        Restore is deleted    ${restore}
         Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
         ...    third_party_backup_keywords.check_restore_deleted    ${restore}
     END
-    Run Keyword And Ignore Error    VM backup is deleted    backup-${name}
+    VM backup is deleted    backup-${name}
     Backup should be deleted    backup-${name}    ${WAIT_TIMEOUT}
-    FOR    ${vm}    IN    restored-${name}    ${name}
-        Run Keyword And Ignore Error    VM is deleted    ${vm}
-        VM should be deleted    ${vm}
-    END
