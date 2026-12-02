@@ -2,9 +2,7 @@
 
 from io import StringIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
-import xml.etree.ElementTree as ET
 
 try:
     from robot.api import TestSuite as RobotSuite
@@ -15,6 +13,17 @@ except ModuleNotFoundError as error:
 
 ROOT = Path(__file__).resolve().parents[2]
 STORAGE_STEPS = ['unused', 'disks', 'vg', 'class', 'addon']
+
+
+class CleanupLog:
+    ROBOT_LISTENER_API_VERSION = 3
+
+    def __init__(self):
+        self.calls = []
+
+    def log_message(self, message):
+        if message.message.startswith('cleanup:'):
+            self.calls.append(message.message.removeprefix('cleanup:'))
 
 
 class CleanupTests(unittest.TestCase):
@@ -43,18 +52,14 @@ class CleanupTests(unittest.TestCase):
             if step == fail_at:
                 keyword.body.create_keyword('Fail', args=[f'{step} failed'])
 
-        with TemporaryDirectory() as directory:
-            output = Path(directory) / 'output.xml'
-            result = suite.run(
-                variable=['CDI_STORAGE_CLASS:cdi-test',
-                          'CSI_CONFIG_SAVED:True', 'WAIT_TIMEOUT:0s', 'RETRY_INTERVAL:0s'],
-                output=str(output), log='NONE', report='NONE',
-                stdout=StringIO(), stderr=StringIO(),
-            )
-            messages = [node.text or '' for node in ET.parse(output).findall('.//msg')]
-        calls = [message.removeprefix('cleanup:') for message in messages
-                 if message.startswith('cleanup:')]
-        return result.suite, calls
+        cleanup_log = CleanupLog()
+        result = suite.run(
+            variable=['CDI_STORAGE_CLASS:cdi-test',
+                      'CSI_CONFIG_SAVED:True', 'WAIT_TIMEOUT:0s', 'RETRY_INTERVAL:0s'],
+            listener=cleanup_log, output='NONE', log='NONE', report='NONE',
+            stdout=StringIO(), stderr=StringIO(),
+        )
+        return result.suite, cleanup_log.calls
 
     def test_storage_cleanup_stops_at_failure_in_teardown(self):
         for step in STORAGE_STEPS:
