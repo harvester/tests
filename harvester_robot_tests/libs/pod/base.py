@@ -8,7 +8,7 @@ class Base(ABC):
     """Abstract base for Pod implementations."""
 
     @abstractmethod
-    def create(self, pod_name, namespace, spec):
+    def create(self, pod_name, namespace, spec, annotations=None):
         """Create a pod from a spec dict."""
         pass
 

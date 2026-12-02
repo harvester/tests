@@ -8,11 +8,13 @@ find the node running the VM, and how to use that node as a jump host, are
 internal implementation details (prefixed with `_`).
 """
 import os
+import time
 from io import StringIO
 from time import sleep
 from datetime import datetime, timedelta
 
 from kubernetes import client
+from kubernetes.stream import portforward
 from paramiko import SSHClient, RSAKey, MissingHostKeyPolicy
 from paramiko.ssh_exception import SSHException
 from cryptography.hazmat.primitives import serialization
@@ -287,7 +289,8 @@ def _connect_to_vm_via_jumphost(
 
 def exec_command_in_vm(
     vm_name, command, username, pkey=None, network="default",
-    namespace=DEFAULT_NAMESPACE, timeout=DEFAULT_TIMEOUT
+    namespace=DEFAULT_NAMESPACE, timeout=DEFAULT_TIMEOUT,
+    use_port_forward=False, check=False, command_timeout=None,
 ):
     """Execute `command` inside a VM's guest OS over SSH.
 
@@ -316,10 +319,22 @@ def exec_command_in_vm(
         network: VM network interface name to read the IP address from
         namespace: k8s namespace of the VM
         timeout: seconds to wait for the VM to become reachable through the jump host
+        use_port_forward: reach the launcher pod's masquerade NIC through Kubernetes
+            instead of the jump host; does not require a Harvester host SSH key
+        check: raise on a nonzero guest command exit status
+        command_timeout: bound guest execution time; defaults to timeout for port-forward
+
+    The command is a trusted test-authored shell script. Callers must quote
+    dynamic data interpolated into it; this API intentionally executes shell syntax.
 
     Returns:
         output: str, combined stdout and stderr (stdout followed by stderr)
     """
+    if use_port_forward:
+        return _exec_via_port_forward(
+            vm_name, command, username, pkey, namespace, timeout,
+            check, command_timeout or timeout,
+        )
     node_name, vm_ip = _get_vm_node_and_ip(vm_name, network, namespace)
     host_ip = _get_node_internal_ip(node_name)
 
@@ -343,9 +358,93 @@ def exec_command_in_vm(
             host_client, vm_ip, username, pkey, timeout
         )
         try:
-            _, out, err = vm_client.exec_command(command)
-            return out.read().decode() + err.read().decode()
+            return _exec_guest_command(vm_client, command, check, command_timeout)
         finally:
             vm_client.close()
     finally:
         host_client.close()
+
+
+def _exec_guest_command(ssh, command, check=False, timeout=None):
+    """Drain both streams and enforce a wall-clock deadline, including blocked NFS I/O."""
+    # Intentional execution of a test-authored shell script; callers quote dynamic data.
+    _, out, _ = ssh.exec_command(command, timeout=timeout)  # nosec B601
+    channel = out.channel
+    deadline = time.monotonic() + timeout if timeout is not None else None
+    stdout, stderr = bytearray(), bytearray()
+    try:
+        while True:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError(f"Guest command exceeded {timeout}s: {command}")
+            if channel.recv_ready():
+                stdout.extend(channel.recv(65536))
+            if channel.recv_stderr_ready():
+                stderr.extend(channel.recv_stderr(65536))
+            if (channel.exit_status_ready() and not channel.recv_ready()
+                    and not channel.recv_stderr_ready()):
+                break
+            time.sleep(0.05)
+        status = channel.recv_exit_status()
+        output = (stdout + stderr).decode(errors="replace")
+        if check and status != 0:
+            raise AssertionError(f"Guest command exited {status}: {command}\n{output}")
+        return output
+    finally:
+        channel.close()
+
+
+def _exec_via_port_forward(vm_name, command, username, pkey, namespace,
+                           timeout, check, command_timeout):
+    """Reach the masquerade NIC through Kubernetes, without a Harvester host SSH key."""
+    custom = client.CustomObjectsApi()
+    core = client.CoreV1Api()
+    vm_key = RSAKey.from_private_key(StringIO(pkey)) if pkey else None
+    deadline = time.monotonic() + timeout
+    last_error = None
+    while time.monotonic() < deadline:
+        forward = None
+        ssh = SSHClient()
+        ssh.set_missing_host_key_policy(MissingHostKeyPolicy())
+        try:
+            vmi = custom.get_namespaced_custom_object(
+                KUBEVIRT_API_GROUP, KUBEVIRT_API_VERSION, namespace,
+                VIRTUALMACHINEINSTANCE_PLURAL, vm_name,
+                _request_timeout=min(10, max(1, deadline - time.monotonic())),
+            )
+            pods = core.list_namespaced_pod(
+                namespace, label_selector=f"kubevirt.io/created-by={vmi['metadata']['uid']}",
+                _request_timeout=min(10, max(1, deadline - time.monotonic())),
+            ).items
+            pods = [p for p in pods if not p.metadata.deletion_timestamp
+                    and p.status.phase == "Running"]
+            if len(pods) != 1:
+                raise SSHException(f"Expected one running launcher for {vm_name}")
+            forward = portforward(
+                core.connect_get_namespaced_pod_portforward,
+                pods[0].metadata.name, namespace, ports="22",
+                _request_timeout=min(10, max(1, deadline - time.monotonic())),
+            )
+            ssh.connect(
+                "localhost", username=username, pkey=vm_key, sock=forward.socket(22),
+                timeout=10, banner_timeout=10, auth_timeout=10,
+                allow_agent=False, look_for_keys=False,
+            )
+        except (SSHException, OSError) as error:
+            last_error = error
+            ssh.close()
+            if forward:
+                forward.close()
+            time.sleep(min(3, max(0, deadline - time.monotonic())))
+            continue
+        except Exception:
+            ssh.close()
+            if forward:
+                forward.close()
+            raise
+        try:
+            # Do not retry a command after login: it may already have changed guest state.
+            return _exec_guest_command(ssh, command, check, command_timeout)
+        finally:
+            ssh.close()
+            forward.close()
+    raise TimeoutError(f"Unable to SSH into {namespace}/{vm_name}: {last_error}")

@@ -15,7 +15,7 @@ class Rest(Base):
             "run with HARVESTER_OPERATION_STRATEGY=crd"
         )
 
-    def create(self, pod_name, namespace, spec):
+    def create(self, pod_name, namespace, spec, annotations=None):
         self._not_implemented("create")
 
     def delete_if_exists(self, pod_name, namespace):

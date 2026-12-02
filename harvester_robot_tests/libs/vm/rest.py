@@ -20,6 +20,8 @@ class Rest(Base):
 
     def create(self, vm_name, image_id, cpu, memory, **kwargs):
         """Create a virtual machine"""
+        if any(kwargs.get(key) for key in ("extra_networks", "network_data", "pod_mac_address")):
+            raise NotImplementedError("Custom VM networking requires the CRD strategy")
         storage_performance = [
             k for k in ("boot_disk_options", "block_multi_queue",
                         "io_threads_policy", "supplemental_pool_thread_count")

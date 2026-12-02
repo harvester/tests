@@ -29,7 +29,7 @@ class CRD(Base):
         parts = [part for part in parts if part]
         return ",".join(parts)
 
-    def create(self, name, data_engine, number_of_replicas, disk_selector):
+    def create(self, name, data_engine, number_of_replicas, disk_selector, migratable=True):
         if self.get(name):
             raise Exception(f"StorageClass {name} already exists")
 
@@ -51,7 +51,7 @@ class CRD(Base):
                 "numberOfReplicas": str(number_of_replicas),
                 "staleReplicaTimeout": "30",
                 "encrypted": "false",
-                "migratable": "true",
+                "migratable": str(migratable).lower(),
                 "dataEngine": str(data_engine)
             }
         }
