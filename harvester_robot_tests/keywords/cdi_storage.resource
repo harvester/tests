@@ -43,10 +43,12 @@ Enable CDI LVM
     Wait For Enabled    ${LVM_ADDON_NAME}
 
 Cleanup CDI Storage
+    [Tags]    robot:recursive-stop-on-failure
     IF    not $CDI_STORAGE_OWNED
         RETURN
     END
-    # Keep the class and volume group intact if workload cleanup left volumes.
+    # Teardowns normally continue after failures. Stop before removing storage
+    # if this guard or a nested cleanup step fails.
     Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
     ...    Storage Class Should Be Unused    ${CDI_STORAGE_CLASS}
     Cleanup Labelled LVM Volume Groups

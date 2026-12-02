@@ -54,9 +54,10 @@ Local Suite Setup
     Set Suite Variable    ${SSH_PRI_KEY}    ${pri}
 
 Local Suite Teardown
+    [Tags]    robot:recursive-stop-on-failure
     Run Keyword And Ignore Error    Delete image by name    ${IMAGE_NAME}
     Wait for image deleted by name    ${IMAGE_NAME}
-    # Keep storage intact if failed resource cleanup left any PVC/PV behind.
+    # Do not release storage or restore CSI settings until dependents are gone.
     Cleanup CDI Storage
     IF    $CSI_CONFIG_SAVED
         Restore LVM CSI Driver Config    ${CSI_CONFIG}
