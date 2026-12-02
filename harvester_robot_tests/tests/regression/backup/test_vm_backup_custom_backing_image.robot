@@ -18,8 +18,8 @@ Documentation    Restoring an image with a custom backingImageName from the
 ...    (see test_vm_backup.robot). BACKUP_TARGET_ENDPOINT configures NFS or S3;
 ...    without it, reuse an existing target or skip if none is configured.
 ...    It also skips on clusters whose image CRD lacks backingImageName.
-# Keep this suite out of pr-baseline until longhorn/longhorn#14689 is resolved.
-Test Tags        backup    image    backingimage    virtualmachines
+# Validate longhorn/longhorn#14689 with backing-image-manager:v1.13.x-head.
+Test Tags        backup    image    backingimage    virtualmachines    pr-baseline
 
 Resource    ../../../keywords/variables.resource
 Resource    ../../../keywords/common.resource

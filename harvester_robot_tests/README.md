@@ -702,6 +702,17 @@ kubectl get serviceaccount -n default
 - Use `image_cache_url` to serve images from local cache
 - Check network bandwidth and firewall rules
 
+For CRD image restores from a backup target, the image wait helper captures
+diagnostics on the first observed failed attempt and again on timeout, before
+the run resets its backup target. Search `Image restore diagnostics` in the
+Robot `log.html` or `output.xml` included in the CI `test_results_*` artifact.
+The output includes the image, matching Longhorn BackingImage,
+BackingImageDataSource and BackupBackingImage, Pod status/images, and bounded
+current/previous Pod logs. Shared manager logs are filtered to the backing
+image name. Credentials are masked, and Pod commands/environment are omitted;
+collection is skipped if the credentials needed for masking are unavailable.
+Diagnostic errors do not replace the original test failure.
+
 ## Contributing
 
 When contributing new tests:
