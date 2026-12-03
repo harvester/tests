@@ -87,7 +87,8 @@ Wait For Monitoring Pods Running
     ...                   namespace: Kubernetes namespace
     ...                   timeout: Maximum time to wait (default: WAIT_TIMEOUT)
     Log    Waiting for monitoring pods in namespace ${namespace} to be running
-    addon_keywords.wait_for_monitoring_pods_running    ${namespace}    ${timeout}
+    Wait For Pods Running    ${namespace}    app.kubernetes.io/name=prometheus    ${timeout}
+    Wait For Pods Running    ${namespace}    app.kubernetes.io/name=grafana    ${timeout}
     Log    Monitoring pods are now running
 
 Addon Exists
