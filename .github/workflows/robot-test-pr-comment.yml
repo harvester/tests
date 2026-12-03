@@ -31,7 +31,7 @@ jobs:
       PR: ${{ github.event.issue.number }}
 
     steps:
-      # Checks the commenter has write/admin on the repo, rejects fork PRs, adds the eyes
+      # Checks the commenter has write/admin on the repo, adds the eyes
       # reaction and, when the job ends, a +1 / -1 reaction. PR code is never checked out here.
       - name: Command
         id: command
@@ -39,7 +39,7 @@ jobs:
         with:
           command: /robot-test
           permissions: write,admin
-          allow_forks: "false"
+          allow_forks: "true"
           allow_drafts: "true"
           skip_ci: "true"
           skip_reviews: "true"
