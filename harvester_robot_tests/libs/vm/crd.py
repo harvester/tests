@@ -1439,6 +1439,10 @@ class CRD(Base):
           - ``"cpu_cores"``  – sets ``spec.template.spec.domain.cpu.cores``
                                and keeps ``resources.limits.cpu`` in sync
           - ``"usbtablet"``  – adds or removes the USB tablet input device
+          - ``"node_selector"`` – pins the VM to the node named *value* with
+                               the ``kubernetes.io/hostname`` node selector, as
+                               "Run VM on specific node" in the UI does, or
+                               removes the node selector when *value* is empty
 
         On any failure the method logs the exception, sleeps, and retries up
         to *retry_count* times, then asserts success after the loop.
@@ -1446,7 +1450,8 @@ class CRD(Base):
         for i in range(retry_count):
             try:
                 vm = self.get(vm_name, namespace)
-                domain = vm['spec']['template']['spec']['domain']
+                template_spec = vm['spec']['template']['spec']
+                domain = template_spec['domain']
                 if field == "cpu_cores":
                     domain['cpu']['cores'] = int(value)
                     domain['resources']['limits']['cpu'] = str(value)
@@ -1461,6 +1466,13 @@ class CRD(Base):
                     else:
                         domain['devices'].pop('inputs', None)
                     logging(f"Updating VM {namespace}/{vm_name} usbtablet to {value} ... ({i})")
+                elif field == "node_selector":
+                    if value:
+                        template_spec['nodeSelector'] = {'kubernetes.io/hostname': value}
+                    else:
+                        template_spec.pop('nodeSelector', None)
+                    logging(f"Updating VM {namespace}/{vm_name} node selector "
+                            f"to {value} ... ({i})")
                 else:
                     raise ValueError(f"Unknown spec field: {field!r}")
                 replace_cr(
@@ -1476,3 +1488,11 @@ class CRD(Base):
                 logging(f"Failed to update VM {vm_name} {field}: {e}")
                 time.sleep(1)
         raise AssertionError(f"Failed to update VM {namespace}/{vm_name} {field}")
+
+    def get_condition_status(self, vm_name, condition_type, namespace=DEFAULT_NAMESPACE):
+        """Return the status of a VM condition, or None when it is not set."""
+        vm = self.get(vm_name, namespace)
+        for condition in vm.get('status', {}).get('conditions', []):
+            if condition.get('type') == condition_type:
+                return condition.get('status')
+        return None
