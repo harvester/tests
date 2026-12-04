@@ -91,9 +91,16 @@ The test framework follows a strict 4-layer architecture:
 For specific test scenarios:
 
 - **Network Tests**: VLAN configuration with proper routing and DHCP
-- **Backup Tests**: a backup target. Suites use the cluster's existing
-  `backup-target` setting when present, otherwise configure it from
-  `BACKUP_TARGET_NFS_ENDPOINT`; they are skipped when neither is available
+- **Backup Tests**: set `BACKUP_TARGET_ENDPOINT` to configure an NFS or
+  S3-compatible backup target. S3 also needs the bucket, region, and credentials
+  described below. The legacy `BACKUP_TARGET_NFS_ENDPOINT` overrides the generic
+  endpoint when nonempty. Without either endpoint, suites reuse the cluster's
+  current target or skip when it has none. An explicit target that cannot be
+  configured fails the tests.
+  The basic backup/restore suite also requires `SSH_PRIVATE_KEY` with the RSA
+  private key for the Harvester nodes (`rancher` user), and SSH access from the
+  runner to those nodes. It generates a separate guest keypair for cloud-init.
+  The existing SSH helper enables forwarding on the nodes when needed.
 - **Node Management Tests**: Node power management scripts
 - **Rancher Integration Tests**: External Rancher cluster
 
@@ -233,12 +240,76 @@ The `.env.example` file contains all available configuration options:
   node, e.g. as a jump host to reach VM guests (see `Execute Command In VM`)
 - `VLAN_ID` - VLAN ID for network tests
 - `VLAN_NIC` - Network interface for VLAN (default: `mgmt`)
-- `BACKUP_TARGET_NFS_ENDPOINT` - NFS endpoint (`nfs://host/path`) used to
-  configure the `backup-target` setting when the cluster has none yet
+- `BACKUP_TARGET_ENDPOINT` - Target for Robot to configure: `nfs://host:/export`
+  for NFS, or `http://host:port` / `https://host` for S3-compatible storage.
+  When both endpoint variables are unset, reuse the existing target or skip.
+- `BACKUP_TARGET_NFS_ENDPOINT` - Supported legacy alias for NFS configurations.
+  A nonempty value overrides `BACKUP_TARGET_ENDPOINT` at the start of backup
+  setup, including when supplied through Robot's `-v` option. Both names use
+  the same configuration and readiness checks. Leave this alias unset or empty
+  when using the generic endpoint for S3.
+- `BACKUP_TARGET_BUCKET_NAME`, `BACKUP_TARGET_BUCKET_REGION` - Required for S3
+- `BACKUP_TARGET_ACCESS_KEY_ID`, `BACKUP_TARGET_SECRET_ACCESS_KEY` - Required to
+  configure S3. Python reads these directly from the environment, keeping them
+  out of Robot variables and keyword arguments. NFS ignores the S3 fields.
 - `LVM_ADDON_URL` - LVM addon manifest URL; unset derives the manifest
   branch from the cluster release (see `addon/lvm/README.md`)
 - `ROBOT_LOG_LEVEL` - Test log level (default: `INFO`)
 - `ROBOT_OUTPUT_DIR` - Output directory for results (default: `./results`)
+
+#### Harvester CI MinIO target
+
+Harvester's E2E workflow starts a temporary MinIO server, creates a bucket,
+and passes the endpoint, bucket name, region, and generated credentials in
+`.env`. CI does not touch the Harvester Setting CR. Both
+[VM backup/restore](tests/regression/backup/test_vm_backup.robot) and
+[custom backing image](tests/regression/backup/test_vm_backup_custom_backing_image.robot)
+suites call [Backup target is configured](keywords/backup.resource#L10), which
+configures the target and waits for its `configured` condition and for Harvester
+to move S3 credentials into its Longhorn secret.
+
+The basic VM backup/restore suite carries `pr-baseline`, which Harvester's E2E
+workflow selects for PRs and pushes to release branches. The custom backing
+image suite is temporarily excluded because Longhorn's data-source credential
+parser can panic on comma-separated `NO_PROXY` values
+([longhorn/longhorn#14689](https://github.com/longhorn/longhorn/issues/14689)).
+It remains available through explicit suite selection or its other tags.
+To run only the basic backup/restore suite, using the target variables above:
+
+```bash
+./run.sh -S crd -f tests/regression/backup/test_vm_backup.robot
+```
+
+The basic suite writes 16 MiB of random data to the guest boot disk, runs `sync`,
+and saves its SHA-256 before backup. Both new-VM and replacement restores must
+read back the same checksum. Before replacement, it overwrites the source file
+and confirms the checksum changed, so retaining the old disk cannot pass.
+This verifies the test file's contents, rather than every byte of every volume.
+
+Setup holds a PabotLib lock across configuration and readiness checks, so
+parallel suites share one target without repeating updates. An existing target
+with the same type, endpoint, bucket, region, and addressing style is reused.
+A different existing target fails setup: clear it explicitly before running
+against a new target, since its stripped S3 credentials cannot be restored.
+
+[run.sh](run.sh) records ownership in a private temporary file shared by its
+workers and runs [target cleanup](tasks/backup_cleanup.robot) after all workers
+finish, including after failures. It resets only a target this run created;
+pre-existing targets and targets changed by someone else are preserved. Cleanup
+failure makes the run fail without hiding an earlier test failure. Direct
+`robot`/`pabot` invocations also configure targets, but leave them for reuse;
+use `run.sh` or `docker-run.sh` for automatic setting cleanup.
+
+CI always removes MinIO, its data, and generated credential files. If a failed
+test leaves a backup in progress and Harvester rejects resetting the setting,
+cleanup reports the error and CI still removes MinIO. The next CI job restores
+the cluster from its golden image. `.env` files are excluded from Docker builds.
+
+The setup behavior can be checked without a cluster from `harvester_robot_tests/`:
+
+```bash
+./venv/bin/python -m unittest discover -s tests/unit -p 'test_backup*.py' -v
+```
 
 ### Manual Configuration (Alternative)
 
@@ -630,6 +701,17 @@ kubectl get serviceaccount -n default
 - Increase `WAIT_TIMEOUT` variable
 - Use `image_cache_url` to serve images from local cache
 - Check network bandwidth and firewall rules
+
+For CRD image restores from a backup target, the image wait helper captures
+diagnostics on the first observed failed attempt and again on timeout, before
+the run resets its backup target. Search `Image restore diagnostics` in the
+Robot `log.html` or `output.xml` included in the CI `test_results_*` artifact.
+The output includes the image, matching Longhorn BackingImage,
+BackingImageDataSource and BackupBackingImage, Pod status/images, and bounded
+current/previous Pod logs. Shared manager logs are filtered to the backing
+image name. Credentials are masked, and Pod commands/environment are omitted;
+collection is skipped if the credentials needed for masking are unavailable.
+Diagnostic errors do not replace the original test failure.
 
 ## Contributing
 

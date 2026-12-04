@@ -20,6 +20,7 @@ from constant import (
     DEFAULT_TIMEOUT
 )
 from image.base import Base
+from image.diagnostics import log_restore
 from utility.utility import logging, get_retry_count_and_interval
 
 
@@ -358,11 +359,17 @@ class CRD(Base):
         namespace = DEFAULT_NAMESPACE
         endtime = time.time() + timeout
         last_log_time = 0
+        image = {}
+        logged_failure = False
 
         while time.time() < endtime:
             try:
                 image = self.get(image_name, namespace)
                 status = image.get("status", {})
+
+                if status.get('failed', 0) and not logged_failure:
+                    logged_failure = True
+                    log_restore(image)
 
                 # 'progress' alone is not a success signal (it reaches 100 even
                 # when checksum verification later fails); Imported=True is.
@@ -381,6 +388,7 @@ class CRD(Base):
             except Exception as e:
                 logging(f"Error checking image status: {e}")
             time.sleep(self.retry_interval)
+        log_restore(image)
         raise AssertionError(f"Image {namespace}/{image_name} did not download within {timeout}s")
 
     def wait_for_ready(self, image_name, timeout=DEFAULT_TIMEOUT):
