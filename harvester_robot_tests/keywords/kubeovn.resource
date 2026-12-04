@@ -7,6 +7,7 @@ Library          Process
 Resource         variables.resource
 Resource         common.resource
 Resource         addon.resource
+Resource         pod.resource
 
 *** Keywords ***
 
@@ -30,7 +31,7 @@ KubeOVN Addon Is Enabled
 
 KubeOVN Controller Pods Should Be Running
     [Documentation]    Verify kubeovn-controller pods are running
-    addon.Wait For Pods Running
+    pod.Wait For Pods Running
     ...     ${KUBEOVN_NAMESPACE}
     ...     ${KUBEOVN_CONTROLLER_LABEL}
     ...     timeout=900
@@ -38,7 +39,7 @@ KubeOVN Controller Pods Should Be Running
 
 KubeOVN Monitor Pods Should Be Running
     [Documentation]    Verify kubeovn-monitor pods are running
-    addon.Wait For Pods Running
+    pod.Wait For Pods Running
     ...     ${KUBEOVN_NAMESPACE}
     ...     ${KUBEOVN_MONITOR_LABEL}
     ...     timeout=900
@@ -46,7 +47,7 @@ KubeOVN Monitor Pods Should Be Running
 
 KubeOVN Webhook Pods Should Be Running
     [Documentation]    Verify kubeovn-webhook pods are running
-    addon.Wait For Pods Running
+    pod.Wait For Pods Running
     ...     ${KUBEOVN_NAMESPACE}
     ...     ${KUBEOVN_WEBHOOK_LABEL}
     ...     timeout=900
@@ -54,7 +55,7 @@ KubeOVN Webhook Pods Should Be Running
 
 KubeOVN CNI Pods Should Be Running
     [Documentation]    Verify kubeovn CNI pods are running
-    addon.Wait For Pods Running
+    pod.Wait For Pods Running
     ...     ${KUBEOVN_NAMESPACE}
     ...     ${KUBEOVN_CNI_LABEL}
     ...     timeout=900
@@ -62,7 +63,7 @@ KubeOVN CNI Pods Should Be Running
 
 KubeOVN OVN Central Pods Should Be Running
     [Documentation]    Verify kubeovn OVN central pods are running
-    addon.Wait For Pods Running
+    pod.Wait For Pods Running
     ...     ${KUBEOVN_NAMESPACE}
     ...     ${KUBEOVN_OVN_CENTRAL_LABEL}
     ...     timeout=900
@@ -70,7 +71,7 @@ KubeOVN OVN Central Pods Should Be Running
 
 KubeOVN OVS Pods Should Be Running
     [Documentation]    Verify kubeovn OVSpods are running
-    addon.Wait For Pods Running
+    pod.Wait For Pods Running
     ...     ${KUBEOVN_NAMESPACE}
     ...     ${KUBEOVN_OVS_LABEL}
     ...     timeout=900
@@ -78,7 +79,7 @@ KubeOVN OVS Pods Should Be Running
 
 KubeOVN Pinger Pods Should Be Running
     [Documentation]    Verify kubeovn-pinger pods are running
-    addon.Wait For Pods Running
+    pod.Wait For Pods Running
     ...     ${KUBEOVN_NAMESPACE}
     ...     ${KUBEOVN_PINGER_LABEL}
     ...     timeout=900
