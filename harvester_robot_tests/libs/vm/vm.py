@@ -150,3 +150,6 @@ class VM(Base):
 
     def update_spec(self, vm_name, field, value, namespace=DEFAULT_NAMESPACE):
         return self.vm.update_spec(vm_name, field, value, namespace)
+
+    def get_condition_status(self, vm_name, condition_type, namespace=DEFAULT_NAMESPACE):
+        return self.vm.get_condition_status(vm_name, condition_type, namespace)
