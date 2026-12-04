@@ -211,7 +211,7 @@ jobs:
 
           - **Where:** $where
           - **Suites:** $(echo "$SUITES" | sed 's/.*/`&`/' | paste -sd, - | sed 's/,/, /g')
-          - **Jenkins build:** \`$job\` #$build_number
+          - **Jenkins build:** \`$job #$build_number\`
 
           If another run is using the same cluster, this one waits for it to finish. I will post the result here."
 
@@ -250,7 +250,7 @@ jobs:
             echo "- **Commit:** \`${SHA:0:10}\`"
             echo "- **Where:** $WHERE"
             echo "- **Suites:** $(echo "$SUITES" | sed 's/.*/`&`/' | paste -sd, - | sed 's/,/, /g')"
-            echo "- **Jenkins build:** \`$JOB\` #$BUILD_NUMBER"
+            echo "- **Jenkins build:** \`$JOB #$BUILD_NUMBER\`"
             if [ -f output.xml ]; then
               totals=$(grep -o '<stat pass="[0-9]*" fail="[0-9]*" skip="[0-9]*"[^>]*>All Tests' output.xml | head -1 \
                 | sed -E 's/<stat pass="([0-9]+)" fail="([0-9]+)" skip="([0-9]+)".*/\1 passed, \2 failed, \3 skipped/')
