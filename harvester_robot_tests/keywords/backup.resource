@@ -3,37 +3,50 @@ Documentation    VM Backup and Restore Keywords
 Resource         variables.resource
 Resource         common.resource
 Library          ../libs/keywords/backup_keywords.py
+Library          pabot.PabotLib
 
 
 *** Keywords ***
 Backup target is configured
-    [Documentation]    Ensure the cluster backup-target setting is configured.
-    ...    Uses the already-configured target when present; otherwise configures
-    ...    the NFS endpoint from ${BACKUP_TARGET_NFS_ENDPOINT}. Skips when neither
-    ...    is available. The setting is never reset afterwards, and all backup
-    ...    suites configure the same endpoint from the same environment variable,
-    ...    so concurrent (pabot) suite setups stay parallel-safe.
-    ${target}=    backup_keywords.get_backup_target
-    ${endpoint}=    Evaluate    $target.get('endpoint', '')
-    IF    $endpoint
-        Log    Backup target already configured: ${target}
-    ELSE IF    $BACKUP_TARGET_NFS_ENDPOINT
-        backup_keywords.set_nfs_backup_target    ${BACKUP_TARGET_NFS_ENDPOINT}
-        Backup target endpoint should be    ${BACKUP_TARGET_NFS_ENDPOINT}
-    ELSE
-        Skip    backup-target is not configured and BACKUP_TARGET_NFS_ENDPOINT is not set; skipping backup tests
+    [Arguments]    ${third_party}=${FALSE}
+    [Documentation]    Configure NFS or S3 from BACKUP_TARGET_ENDPOINT.
+    ...    A nonempty BACKUP_TARGET_NFS_ENDPOINT overrides that endpoint for compatibility.
+    ...    Without either endpoint, reuse the current target or skip if absent.
+    ...    Serialize setup across parallel suites; run.sh cleans up after all workers.
+    IF    $BACKUP_TARGET_NFS_ENDPOINT
+        ${BACKUP_TARGET_ENDPOINT}=    Set Variable    ${BACKUP_TARGET_NFS_ENDPOINT}
+    END
+    Acquire Lock    harvester-backup-target
+    TRY
+        IF    $BACKUP_TARGET_ENDPOINT
+            backup_keywords.configure_backup_target    ${BACKUP_TARGET_ENDPOINT}
+            ...    ${BACKUP_TARGET_BUCKET_NAME}    ${BACKUP_TARGET_BUCKET_REGION}    ${third_party}
+        ELSE
+            ${configured}=    backup_keywords.has_backup_target
+            IF    not $configured
+                Skip    No backup target configured and neither backup endpoint is set
+            END
+        END
+        Backup target should be ready    ${BACKUP_TARGET_ENDPOINT}    ${third_party}
+    FINALLY
+        Release Lock    harvester-backup-target
     END
 
-Backup target endpoint should be
-    [Arguments]    ${endpoint}
-    [Documentation]    Assert the backup-target setting points at the given endpoint
-    ${target}=    backup_keywords.get_backup_target
-    Should Be Equal    ${target}[endpoint]    ${endpoint}
+Backup target should be ready
+    [Arguments]    ${endpoint}=${EMPTY}    ${third_party}=${FALSE}
+    [Documentation]    Wait for the target and for S3 keys to move into the Longhorn secret.
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    backup_keywords.check_backup_target    ${endpoint}    ${third_party}
+
+Reset backup target after run
+    [Documentation]    Run only after every suite finishes; preserve targets we did not create.
+    common_keywords.init k8s api client
+    backup_keywords.reset_backup_target
 
 VM backup is created
-    [Arguments]    ${vm_name}    ${backup_name}
+    [Arguments]    ${vm_name}    ${backup_name}    ${backup_type}=backup
     [Documentation]    Create a backup of the VM
-    backup_keywords.create_backup    ${vm_name}    ${backup_name}
+    backup_keywords.create_backup    ${vm_name}    ${backup_name}    ${backup_type}
 
 VM backup creation should be rejected
     [Arguments]    ${vm_name}    ${backup_name}    ${error_pattern}
@@ -52,9 +65,9 @@ VM backup is deleted
     backup_keywords.delete_backup    ${backup_name}
 
 Backup should be deleted
-    [Arguments]    ${backup_name}
+    [Arguments]    ${backup_name}    ${timeout}=300
     [Documentation]    Wait until the backup is removed
-    backup_keywords.wait_for_backup_deleted    ${backup_name}
+    backup_keywords.wait_for_backup_deleted    ${backup_name}    ${timeout}
 
 Backup is restored to new VM
     [Arguments]    ${backup_name}    ${restore_name}    ${new_vm_name}

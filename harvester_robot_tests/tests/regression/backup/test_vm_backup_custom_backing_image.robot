@@ -15,9 +15,11 @@ Documentation    Restoring an image with a custom backingImageName from the
 ...    create (sourceType restore, the BackupBackingImage's URL), which
 ...    runs the same controller path.
 ...    Suite Setup ensures the cluster backup-target setting is configured
-...    (see test_vm_backup.robot); the suite skips without one, and on
-...    clusters whose VirtualMachineImage CRD lacks backingImageName.
-Test Tags        backup    image    backingimage    virtualmachines    pr-baseline
+...    (see test_vm_backup.robot). BACKUP_TARGET_ENDPOINT configures NFS or S3;
+...    without it, reuse an existing target or skip if none is configured.
+...    It also skips on clusters whose image CRD lacks backingImageName.
+# Keep this suite out of pr-baseline until longhorn/longhorn#14689 is resolved.
+Test Tags        backup    image    backingimage    virtualmachines
 
 Resource    ../../../keywords/variables.resource
 Resource    ../../../keywords/common.resource
