@@ -89,6 +89,18 @@ class VirtualMachineManager(BaseManager):
         params = dict(action="abortMigration")
         return self._create(path, raw=raw, params=params)
 
+    def storage_migrate(self, name, source_volume, target_volume, namespace=DEFAULT_NAMESPACE, *,
+                        raw=False):
+        path = self.PATH_fmt.format(uid=f"/{name}", ns=namespace)
+        params = dict(action="storageMigration")
+        json = dict(sourceVolume=source_volume, targetVolume=target_volume)
+        return self._create(path, params=params, json=json, raw=raw)
+
+    def cancel_storage_migration(self, name, namespace=DEFAULT_NAMESPACE, *, raw=False):
+        path = self.PATH_fmt.format(uid=f"/{name}", ns=namespace)
+        params = dict(action="cancelStorageMigration")
+        return self._create(path, params=params, json=dict(), raw=raw)
+
     def pause(self, name, namespace=DEFAULT_NAMESPACE, *, raw=False):
         path = self.PATH_fmt.format(uid=f"/{name}", ns=namespace)
         params = dict(action="pause")

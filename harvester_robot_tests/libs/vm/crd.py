@@ -924,6 +924,48 @@ class CRD(Base):
             f"within {timeout}s"
         )
 
+    def get_vmi_annotations(self, vm_name, namespace=DEFAULT_NAMESPACE):
+        """Return the VMI object's metadata.annotations (empty when there is no VMI)."""
+        try:
+            vmi = get_cr(KUBEVIRT_API_GROUP, KUBEVIRT_API_VERSION, namespace,
+                         VIRTUALMACHINEINSTANCE_PLURAL, vm_name)
+        except ApiException as e:
+            if e.status == 404:
+                return {}
+            raise
+        return vmi.get('metadata', {}).get('annotations', {}) or {}
+
+    def set_vmi_annotations(self, vm_name, annotations, namespace=DEFAULT_NAMESPACE):
+        """Merge the given annotations into the VMI object's metadata.annotations."""
+        logging(f"Setting annotations {annotations} on VMI {namespace}/{vm_name}")
+        self.obj_api.patch_namespaced_custom_object(
+            group=KUBEVIRT_API_GROUP, version=KUBEVIRT_API_VERSION, namespace=namespace,
+            plural=VIRTUALMACHINEINSTANCE_PLURAL, name=vm_name,
+            body={"metadata": {"annotations": annotations}})
+
+    def list_migrations(self, vm_name, namespace=DEFAULT_NAMESPACE):
+        """Return {name: phase} of the VirtualMachineInstanceMigrations of the VM."""
+        items = list_cr(KUBEVIRT_API_GROUP, KUBEVIRT_API_VERSION, namespace,
+                        "virtualmachineinstancemigrations").get('items', [])
+        return {
+            m['metadata']['name']: m.get('status', {}).get('phase', '')
+            for m in items if m.get('spec', {}).get('vmiName') == vm_name
+        }
+
+    def wait_for_migration_phase(self, vm_name, phases, timeout=DEFAULT_TIMEOUT_SHORT,
+                                 namespace=DEFAULT_NAMESPACE):
+        """Wait until a migration of the VM is in one of the given phases; return its name."""
+        endtime = time.time() + int(timeout)
+        while time.time() < endtime:
+            for name, phase in self.list_migrations(vm_name, namespace).items():
+                if phase in phases:
+                    logging(f"Migration {namespace}/{name} of VM {vm_name} is {phase}")
+                    return name
+            time.sleep(self.retry_interval)
+        raise AssertionError(
+            f"No migration of VM {namespace}/{vm_name} reached {phases} within {timeout}s: "
+            f"{self.list_migrations(vm_name, namespace)}")
+
     def get_annotations(self, vm_name, namespace=DEFAULT_NAMESPACE):
         """Return the VM object's metadata.annotations."""
         vm = self.get(vm_name, namespace)

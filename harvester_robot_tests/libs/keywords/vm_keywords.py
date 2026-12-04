@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../'
 from utility.utility import logging # noqa E402
 from utility.ssh import exec_command_in_vm # noqa E402
 from vm import VM # noqa E402
-from constant import DEFAULT_TIMEOUT, DEFAULT_NAMESPACE # noqa E402
+from constant import DEFAULT_TIMEOUT, DEFAULT_TIMEOUT_SHORT, DEFAULT_NAMESPACE # noqa E402
 
 
 class vm_keywords:
@@ -124,6 +124,39 @@ class vm_keywords:
         """Wait for a VM to be paused"""
         logging(f'Waiting for VM {vm_name} to be paused')
         self.vm.wait_for_paused(vm_name, timeout)
+
+    def storage_migrate_vm(self, vm_name, source_volume, target_volume):
+        """Start an online storage migration of a VM volume"""
+        logging(f'Migrating volume {source_volume} of VM {vm_name} to {target_volume}')
+        self.vm.storage_migrate(vm_name, source_volume, target_volume)
+
+    def cancel_vm_storage_migration(self, vm_name):
+        """Cancel the online storage migration of a VM"""
+        logging(f'Cancelling the storage migration of VM {vm_name}')
+        self.vm.cancel_storage_migration(vm_name)
+
+    def abort_vm_migration(self, vm_name):
+        """Abort the current migration of a VM"""
+        logging(f'Aborting the migration of VM {vm_name}')
+        self.vm.abort_migration(vm_name)
+
+    def get_vmi_annotations(self, vm_name):
+        """Return the VMI object's metadata.annotations"""
+        return self.vm.get_vmi_annotations(vm_name)
+
+    def set_vmi_annotations(self, vm_name, annotations):
+        """Merge annotations into the VMI object's metadata.annotations"""
+        self.vm.set_vmi_annotations(vm_name, dict(annotations))
+
+    def list_vm_migrations(self, vm_name):
+        """Return {name: phase} of the VM's VirtualMachineInstanceMigrations"""
+        return self.vm.list_migrations(vm_name)
+
+    def wait_for_vm_migration_phase(self, vm_name, phases, timeout=DEFAULT_TIMEOUT_SHORT):
+        """Wait until a migration of the VM reaches one of the given phases"""
+        if isinstance(phases, str):
+            phases = [phases]
+        return self.vm.wait_for_migration_phase(vm_name, list(phases), timeout)
 
     def get_vm_actions(self, vm_name):
         return self.vm.get_actions(vm_name)
