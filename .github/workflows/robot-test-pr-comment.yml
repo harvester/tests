@@ -253,13 +253,13 @@ jobs:
             echo "- **Jenkins build:** \`$JOB #$BUILD_NUMBER\`"
             if [ -f output.xml ]; then
               totals=$(grep -o '<stat pass="[0-9]*" fail="[0-9]*" skip="[0-9]*"[^>]*>All Tests' output.xml | head -1 \
-                | sed -E 's/<stat pass="([0-9]+)" fail="([0-9]+)" skip="([0-9]+)".*/\1 passed, \2 failed, \3 skipped/')
+                | sed -E 's/<stat pass="([0-9]+)" fail="([0-9]+)" skip="([0-9]+)".*/\1 passed, \2 failed, \3 skipped/' || true)
               echo "- **Totals:** ${totals:-n/a}"
               if command -v xmlstarlet >/dev/null; then
                 echo; echo "| Test | Result |"; echo "|---|---|"
                 xmlstarlet sel -t -m '//test' -v '@name' -o '@@SEP@@' -v 'status/@status' -n output.xml \
                   | sed 's/|/\\|/g; s/@@SEP@@PASS$/@@SEP@@✅ PASS/; s/@@SEP@@FAIL$/@@SEP@@❌ FAIL/; s/@@SEP@@SKIP$/@@SEP@@⏭️ SKIP/; s/@@SEP@@/ | /; s/^/| /; s/$/ |/'
-                failed=$(xmlstarlet sel -t -m '//test[status/@status="FAIL"]' -o '**' -v '@name' -o '**: ' -v 'normalize-space(substring(status, 1, 500))' -n output.xml)
+                failed=$(xmlstarlet sel -t -m '//test[status/@status="FAIL"]' -o '**' -v '@name' -o '**: ' -v 'normalize-space(substring(status, 1, 500))' -n output.xml || true)
                 if [ -n "$failed" ]; then
                   echo; echo "<details><summary>Failure messages</summary>"; echo
                   echo "$failed" | sed 's/^/- /'
