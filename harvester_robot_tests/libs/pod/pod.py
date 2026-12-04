@@ -18,8 +18,8 @@ class Pod:
         else:
             self.pod = CRD()
 
-    def create(self, pod_name, namespace, spec):
-        return self.pod.create(pod_name, namespace, spec)
+    def create(self, pod_name, namespace, spec, annotations=None):
+        return self.pod.create(pod_name, namespace, spec, annotations=annotations)
 
     def delete_if_exists(self, pod_name, namespace):
         return self.pod.delete_if_exists(pod_name, namespace)
