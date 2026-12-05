@@ -295,3 +295,17 @@ class Rest(Base):
             )
 
         logging(f"Deleted IP pool: {name}")
+
+    # Link Monitor Operations
+    def get_link_monitor(self, name):
+        """Get a LinkMonitor"""
+        code, data = self.harvester_api.get(
+            f"v1/harvester/network.harvesterhci.io.linkmonitors/{name}"
+        )
+
+        if code != 200:
+            raise Exception(
+                f"Failed to get link monitor {name}: {code}, {data}"
+            )
+
+        return data
