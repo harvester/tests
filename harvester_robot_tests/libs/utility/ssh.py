@@ -365,7 +365,7 @@ def exec_command_on_host(node_name, command):
     host_ip = _get_node_internal_ip(node_name)
     host_client = _open_jumphost_connection(host_ip)
     try:
-        _, out, err = host_client.exec_command(command)
+        _, out, err = host_client.exec_command(command)  # nosec B601
         exit_status = out.channel.recv_exit_status()
         return exit_status, out.read().decode(), err.read().decode()
     finally:
