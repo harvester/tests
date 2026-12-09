@@ -337,15 +337,25 @@ keyword libraries are imported, so it must be set before `robot`/`pabot` starts 
 
 **PR baseline (`pr-baseline` tag)**: Those cases that should run on every PR are tagged
 `pr-baseline` — most are in the VM (`vm/`), Volume (`volume/`) and Image (`image/`) suites
-(lifecycle, negative, hot-plug, resize, snapshot, etc.). They are CRD-only and
-parallel-safe. Heavy / hardware- or host-dependent suites are intentionally excluded:
+(lifecycle, negative, hot-plug, resize, snapshot, etc.). They are CRD-only; most
+are parallel-safe. The runner schedules RWX resilience serially after the other
+selected suites and requested extras, including when an earlier phase fails.
+Heavy / hardware- or host-dependent suites are intentionally excluded:
 LHv2 (`host/`, needs NVMe + the v2 data engine) and node-failure HA (`resilient/`).
-Run it with:
+Run the complete baseline with:
 
 ```bash
-./run.sh -i pr-baseline          # serial
-./run.sh -i pr-baseline -p 8     # one process per suite, in parallel
+./run.sh -i pr-baseline          # serial baseline, then RWX
+./run.sh -i pr-baseline -p 8     # parallel baseline, then serial RWX
+./run.sh -i pr-baseline -p 8 -F tests/regression/vm/test_vm.robot
 ```
+
+Configure the required [RWX environment](#rwx-resilience-serial-disposable-cluster)
+before running the baseline. Repeat `-F` to request extra files or directories;
+each runs after the initial selection and before RWX. Every phase contributes
+to the final exit status. Extra reports go into `extra-N/` and RWX reports into
+`rwx-resiliency/` under the output directory. Use `-e rwx-resiliency` when only
+the parallel-safe portion is wanted.
 
 To add test cases to the baseline, append `pr-baseline` to `Tags` (case level) or `Test Tags` (suite level).
 
@@ -355,6 +365,101 @@ To add test cases to the baseline, append `pr-baseline` to `Tags` (case level) o
 - Creates output directory if it doesn't exist
 - Provides colored console output
 - Shows configuration summary before running tests
+
+### RWX resilience (serial, disposable cluster)
+
+The [RWX suite](tests/regression/rwx/test_rwx_resiliency.robot) simulates the
+Harvester CSI driver's create/publish sequence: bind a non-migratable Longhorn
+RWX Filesystem PVC, create a disabled NetworkFilesystem, then enable it. A VM
+mounts the NFS LoadBalancer VIP and continuously writes and flushes data. The
+suite releases a temporary IP reservation and replaces the Share Manager,
+requiring a different RWX IP, the same VIP, an updated EndpointSlice, a successful
+ARP announcement, and resumed writes through the original mount within 600 seconds.
+
+Use an otherwise unused RWX setting with no existing non-migratable RWX volumes.
+The suite changes that cluster-wide setting and therefore runs alone. It carries
+the `pr-baseline` tag. For baseline selections, `run.sh` runs it once in a serial
+phase after the other suites and requested extras. Other broad selections exclude
+`rwx-resiliency`. Explicitly selecting it with more than one pabot process is rejected.
+
+Add these variables to the test `.env`. The first three are required and must
+describe the actual lab network; there are no defaults for them.
+
+| Variable | Value or default |
+| --- | --- |
+| `RWX_CLUSTER_NETWORK` | Lab ClusterNetwork name |
+| `RWX_UPLINK` | Data uplink inside each Harvester node |
+| `RWX_VLAN_ID` | Lab VM network VLAN, 1–4094 |
+| `RWX_CIDR` | `192.168.100.0/24` |
+| `RWX_VM_ADDRESS` | `192.168.100.16/24` |
+| `RWX_HOST_RANGE` | `192.168.100.240/29` |
+| `RWX_VIP_RANGE` | `192.168.100.224/28` |
+| `RWX_EXCLUDE` | JSON list `["192.168.100.1/32","192.168.100.16/28"]` |
+| `RWX_LAB_CIDRS` | Optional comma-separated outer lab CIDRs to check for overlap |
+| `RWX_RECOVERY_TIMEOUT` | `600` seconds |
+| `RWX_HOLDER_IMAGE` | `busybox:1.37.0` |
+
+Quote the JSON value in `.env`, for example
+`RWX_EXCLUDE='["192.168.100.1/32","192.168.100.16/28"]'`.
+When changing the subnet, adjust all address ranges and exclusions together.
+The suite rejects overlapping ranges and requires the guest address to be excluded.
+It also checks node, pod, Service, NAD and HostNetworkConfig addresses for conflicts.
+
+Compatible ClusterNetwork/VlanConfig resources are reused; missing ones are created
+with the existing network helpers. Setup waits for every eligible node. The suite
+creates its own VM NAD on the same cluster network/VLAN as RWX. Cloud-init matches
+the second NIC by MAC and assigns its static IP without a default route. The first
+NIC retains the default pod network and DHCP. Kubernetes launcher-pod port-forwarding
+provides guest SSH access without a Harvester node SSH key. The openSUSE image must
+support cloud-init and package installation through the first NIC.
+
+Run with the existing kubeconfig interface:
+
+```bash
+./docker-run.sh --kubeconfig /path/to/disposable-cluster.yaml --env .env \
+  --output /tmp/rwx-results -- -i rwx-resiliency
+# Or from the activated Python virtual environment:
+KUBECONFIG=/path/to/disposable-cluster.yaml ./run.sh -i rwx-resiliency
+```
+
+Harvester CI reads its selected runner's `$HOME/harvester-dev/config.yaml` keys
+`.harvester.cluster_network.name`, `.harvester.cluster_network.uplink`, and
+`.harvester.vm_network.vlan_id`. It uses that runner's harvester-dev kubeconfig
+and checks the required RWX CRDs before invoking the baseline runner. The tests
+runner selects RWX from its baseline tag and runs it serially after the other
+tests, even if earlier tests failed. The RWX suite checks NetworkFS Manager
+readiness during preflight. RWX reports and diagnostics have a
+separate artifact. The dedicated static RWX subnet does not use lab DHCP.
+
+Teardown removes the suite's guest, volume, NetworkFilesystem, address holder,
+and VM NAD, restores the original setting, and deletes only network resources it
+created. Existing lab resources are preserved. Cleanup errors fail the suite;
+if consumers cannot be removed, the network is retained and reported for inspection.
+The output's `diagnostics/` directory includes resource snapshots, events,
+Harvester, NetworkFS Manager, kube-vip, kube-proxy, Share Manager, and announcer
+logs collected before teardown. Guest diagnostics include routes, neighbors
+before and after five-second TCP port 2049 probes to the VIP and current Share
+Manager IP, TCP connection state, mounts, and writer progress. Collection errors
+are saved alongside the available evidence so cleanup can continue.
+
+Temporary privileged pods on the VIP, guest, and Share Manager nodes collect
+routes, bridge/VLAN state, forwarding/rp_filter settings, firewall counters,
+and NFS conntrack entries. They capture at most 200 ARP/NFS packet headers for
+the suite addresses while the guest probes run (60-second capture limit).
+`node-probe-topology.json` maps the roles and addresses; `node-<node>.txt` holds
+host state before/after the probes and the packet trace. Share Manager network
+namespace state is saved separately. These pods reuse `RWX_HOLDER_IMAGE`, mount
+the host root read-only to use its diagnostic tools, and have a 240-second
+active deadline. Missing tools and collection errors are recorded; the pods
+are deleted by ownership label and UID during suite cleanup, including after
+a create request times out. Cleanup failures are reported.
+
+Cluster-free validation:
+
+```bash
+PYTHONPATH=libs:../apiclient python -m unittest discover -s unit -v
+PYTHONPATH=libs:../apiclient robot --dryrun tests/regression/rwx/test_rwx_resiliency.robot
+```
 
 ### Option 2: Using Robot Command Directly
 
@@ -499,7 +604,7 @@ Use appropriate tags for your tests:
 - **Category**: `coretest`, `regression`, `negative`, `sanity`, `smoke`
 - **Component**: `virtualmachines`, `images`, `volumes`, `storage`, `networks`, `backup`, `ha`
 - **Special**:
-  * `pr-baseline` (CRD-only, parallel-safe cases run on every PR)
+  * `pr-baseline` (CRD-only cases run on every PR; the runner schedules RWX serially)
   * `experimental`
   * `known-issue`
 

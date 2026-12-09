@@ -23,13 +23,14 @@ class CRD(Base):
             self._core_api = client.CoreV1Api()
         return self._core_api
 
-    def create(self, pod_name, namespace, spec):
+    def create(self, pod_name, namespace, spec, annotations=None):
         """Create a pod from a spec dict (idempotent — deletes any existing pod first)."""
         self.delete_if_exists(pod_name, namespace)
         body = {
             "apiVersion": "v1",
             "kind": "Pod",
-            "metadata": {"name": pod_name, "namespace": namespace},
+            "metadata": {"name": pod_name, "namespace": namespace,
+                         "annotations": annotations or {}},
             "spec": spec,
         }
         self.core_api.create_namespaced_pod(namespace=namespace, body=body)
