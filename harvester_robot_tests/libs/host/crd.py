@@ -6,7 +6,7 @@ import time
 from kubernetes import client
 from kubernetes.client.rest import ApiException
 from kubernetes.utils import parse_quantity
-from crd import get_cr, patch_cr
+from crd import get_cr, patch_cr, create_cr, delete_cr, list_cr
 from utility.utility import logging, get_retry_count_and_interval
 from constant import (
     DEFAULT_TIMEOUT_SHORT, DEFAULT_TIMEOUT,
@@ -543,3 +543,123 @@ class CRD(Base):
             )
 
         return self.get_lh_node(node_name)
+
+    # Host removal
+    def delete_node(self, node_name):
+        """Delete the Kubernetes node of a host, as Hosts > Delete does"""
+        try:
+            self.core_api.delete_node(name=node_name)
+            logging(f"Requested deletion of node {node_name}")
+        except ApiException as e:
+            if e.status != 404:
+                raise
+
+    def node_exists(self, node_name):
+        try:
+            self.core_api.read_node(name=node_name)
+            return True
+        except ApiException as e:
+            if e.status == 404:
+                return False
+            raise
+
+    def is_node_being_deleted(self, node_name):
+        """True if the node still exists and has a deletion timestamp"""
+        try:
+            node = self.core_api.read_node(name=node_name)
+        except ApiException as e:
+            if e.status == 404:
+                return False
+            raise
+        return node.metadata.deletion_timestamp is not None
+
+    def _update_node_finalizers(self, node_name, add=None, remove=None):
+        """Add or remove one finalizer, with optimistic locking on resourceVersion"""
+        for _ in range(self.retry_count):
+            try:
+                node = self.core_api.read_node(name=node_name)
+            except ApiException as e:
+                if e.status == 404:
+                    return
+                raise
+            finalizers = list(node.metadata.finalizers or [])
+            if add and add not in finalizers:
+                finalizers.append(add)
+            elif remove and remove in finalizers:
+                finalizers.remove(remove)
+            else:
+                return
+            body = {"metadata": {
+                "finalizers": finalizers,
+                "resourceVersion": node.metadata.resource_version
+            }}
+            try:
+                self.core_api.patch_node(name=node_name, body=body)
+                return
+            except ApiException as e:
+                if e.status == 404:
+                    return
+                if e.status != 409:
+                    raise
+            time.sleep(self.retry_interval)
+        raise AssertionError(f"Failed to update the finalizers of node {node_name}")
+
+    def add_node_finalizer(self, node_name, finalizer):
+        self._update_node_finalizers(node_name, add=finalizer)
+
+    def remove_node_finalizer(self, node_name, finalizer):
+        self._update_node_finalizers(node_name, remove=finalizer)
+
+    def list_lh_nodes(self):
+        return list_cr(**self.lh_nodes_parameters).get("items", [])
+
+    def set_lh_node_eviction_requested(self, node_name, requested):
+        patch_cr(
+            **self.lh_nodes_parameters,
+            name=node_name,
+            body={"spec": {"evictionRequested": bool(requested)}}
+        )
+
+    def count_lh_node_replicas_and_engines(self, node_name):
+        """Count the Longhorn replicas and engines scheduled on a node"""
+        counts = {}
+        for plural in ("replicas", "engines"):
+            items = list_cr(
+                group=LONGHORN_API_GROUP, version=LONGHORN_API_VERSION,
+                namespace=LONGHORN_NAMESPACE, plural=plural
+            ).get("items", [])
+            counts[plural] = len([
+                item for item in items
+                if item.get("spec", {}).get("nodeID") == node_name
+            ])
+        return counts
+
+    def create_lh_node(self, node_name):
+        """Create a Longhorn node without disks for a host that does not exist"""
+        body = {
+            "apiVersion": f"{LONGHORN_API_GROUP}/{LONGHORN_API_VERSION}",
+            "kind": "Node",
+            "metadata": {"name": node_name, "namespace": LONGHORN_NAMESPACE},
+            "spec": {"name": node_name, "allowScheduling": True, "disks": {}, "tags": []}
+        }
+        return create_cr(
+            group=LONGHORN_API_GROUP, version=LONGHORN_API_VERSION,
+            namespace=LONGHORN_NAMESPACE, plural="nodes", body=body
+        )
+
+    def delete_lh_node(self, node_name):
+        """Delete a Longhorn node. Longhorn only allows it with scheduling disabled."""
+        lh_node = self.get_lh_node(node_name)
+        if not lh_node:
+            return
+        try:
+            if lh_node.get("spec", {}).get("allowScheduling", True):
+                patch_cr(
+                    **self.lh_nodes_parameters,
+                    name=node_name,
+                    body={"spec": {"allowScheduling": False}}
+                )
+            delete_cr(**self.lh_nodes_parameters, name=node_name)
+        except ApiException as e:
+            if e.status != 404:
+                raise
