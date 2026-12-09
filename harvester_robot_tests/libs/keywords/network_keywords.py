@@ -6,8 +6,54 @@ import os
 import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../')))  # noqa E402
+import shlex  # noqa E402
+import time  # noqa E402
+from kubernetes import client  # noqa E402
 from utility.utility import logging  # noqa E402
+from utility.ssh import exec_command_on_host  # noqa E402
 from network import Network  # noqa E402
+
+# The kernel reports an unknown link speed as -1 (SPEED_UNKNOWN); some
+# drivers print it unsigned. The network controller omits `speed` then.
+SPEED_UNKNOWN_UNSIGNED = 4294967295
+
+
+def _expected_link_speed(raw):
+    """Return the speed (Mb/s) the network controller is expected to report
+    for a raw /sys/class/net/<link>/speed value, or None when it must omit it.
+    """
+    try:
+        speed = int(str(raw).strip())
+    except ValueError:
+        return None
+    if speed <= 0 or speed >= SPEED_UNKNOWN_UNSIGNED:
+        return None
+    return speed
+
+
+def _read_host_link_speeds(node_name, link_names):
+    """Read /sys/class/net/<link>/speed for each link on a host node.
+
+    Returns:
+        dict: link name -> raw speed string ('' when the file can't be read)
+    """
+    script = "; ".join(
+        f"printf '%s=' {shlex.quote(n)}; "
+        f"cat /sys/class/net/{shlex.quote(n)}/speed 2>/dev/null || echo"
+        for n in link_names
+    )
+    exit_status, out, err = exec_command_on_host(node_name, script)
+    if exit_status != 0:
+        raise AssertionError(
+            f"Failed to read link speeds on {node_name} "
+            f"(exit {exit_status}): {err}"
+        )
+    speeds = {}
+    for line in out.splitlines():
+        if "=" in line:
+            name, value = line.split("=", 1)
+            speeds[name] = value.strip()
+    return speeds
 
 
 class network_keywords:
@@ -161,3 +207,77 @@ class network_keywords:
         """
         logging(f"Deleting IP pool: {name}")
         self.network.delete_ip_pool(name)
+
+    # Link Monitor Operations
+    def get_link_monitor_link_status(self, name):
+        """
+        Get the per-node link status of a LinkMonitor.
+
+        Args:
+            name: LinkMonitor name ("nic", "mgmt", or a cluster network name)
+
+        Returns:
+            dict: node name -> list of link status dicts
+        """
+        lm = self.network.get_link_monitor(name)
+        return (lm.get("status") or {}).get("linkStatus") or {}
+
+    def verify_link_monitor_speeds_match_hosts(self, name, *link_names,
+                                               timeout=120):
+        """
+        Verify that the `speed` the LinkMonitor reports for each link equals
+        the speed the kernel reports in /sys/class/net/<link>/speed on that
+        node, and that `speed` is omitted when the kernel reports it as
+        unknown (-1, for example a link without carrier, or a virtual NIC
+        that reports no speed). Retries until `timeout`, because the agent
+        updates the status asynchronously.
+
+        Args:
+            name: LinkMonitor name
+            link_names: optional link names to check; all links when empty
+            timeout: seconds to wait for the status to match
+
+        Returns:
+            list: checked entries as "node/link=speed" strings
+        """
+        timeout = int(timeout)
+        live_nodes = {n.metadata.name for n in client.CoreV1Api().list_node().items}
+        deadline = time.time() + timeout
+        mismatches = []
+        while True:
+            mismatches, checked = [], []
+            found = set()
+            for node, links in self.get_link_monitor_link_status(name).items():
+                # The link monitor keeps entries of deleted nodes
+                if node not in live_nodes:
+                    continue
+                links = [lk for lk in links
+                         if not link_names or lk.get("name") in link_names]
+                if not links:
+                    continue
+                host = _read_host_link_speeds(
+                    node, [lk["name"] for lk in links]
+                )
+                for lk in links:
+                    found.add(lk["name"])
+                    expected = _expected_link_speed(host.get(lk["name"], ""))
+                    reported = lk.get("speed")
+                    checked.append(f"{node}/{lk['name']}={reported}")
+                    if reported != expected:
+                        mismatches.append(
+                            f"{node}/{lk['name']}: link monitor speed="
+                            f"{reported}, host sysfs speed="
+                            f"{host.get(lk['name'])!r} (expected {expected})"
+                        )
+            for missing in set(link_names) - found:
+                mismatches.append(f"link {missing} not found in link monitor {name}")
+            if checked and not mismatches:
+                logging(f"Link monitor {name} speeds match the hosts: {checked}")
+                return checked
+            if time.time() > deadline:
+                break
+            time.sleep(5)
+        raise AssertionError(
+            f"Link monitor {name} speeds don't match the hosts after "
+            f"{timeout}s: {mismatches or 'no links found'}"
+        )
