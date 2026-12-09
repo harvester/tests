@@ -8,6 +8,8 @@ VirtualMachineBackup and VirtualMachineRestore (harvesterhci.io/v1beta1).
 import time
 from urllib.parse import urlparse, parse_qs
 
+from kubernetes.client.rest import ApiException
+
 from crd import get_cr, create_cr, delete_cr, list_cr, wait_for_cr_deleted
 from constant import (
     HARVESTER_API_GROUP, HARVESTER_API_VERSION,
@@ -31,7 +33,8 @@ class CRD(Base):
         super().__init__()
         self.retry_count, self.retry_interval = get_retry_count_and_interval()
 
-    def create(self, vm_name, backup_name, namespace=DEFAULT_NAMESPACE):
+    def create(self, vm_name, backup_name, namespace=DEFAULT_NAMESPACE,
+               backup_type=BACKUP_TYPE_BACKUP):
         """Create a VirtualMachineBackup for the given VM"""
         logging(f"Creating VirtualMachineBackup {namespace}/{backup_name} "
                 f"for VM {vm_name}")
@@ -43,7 +46,7 @@ class CRD(Base):
                 "namespace": namespace
             },
             "spec": {
-                "type": BACKUP_TYPE_BACKUP,
+                "type": backup_type,
                 "source": {
                     "apiGroup": KUBEVIRT_API_GROUP,
                     "kind": "VirtualMachine",
@@ -66,10 +69,15 @@ class CRD(Base):
     def delete(self, backup_name, namespace=DEFAULT_NAMESPACE):
         """Delete a VirtualMachineBackup"""
         logging(f"Deleting VirtualMachineBackup {namespace}/{backup_name}")
-        return delete_cr(
-            HARVESTER_API_GROUP, HARVESTER_API_VERSION,
-            namespace, VIRTUALMACHINEBACKUP_PLURAL, backup_name
-        )
+        return self._delete(VIRTUALMACHINEBACKUP_PLURAL, backup_name, namespace)
+
+    @staticmethod
+    def _delete(plural, name, namespace):
+        try:
+            return delete_cr(HARVESTER_API_GROUP, HARVESTER_API_VERSION, namespace, plural, name)
+        except ApiException as error:
+            if error.status != 404:
+                raise
 
     def wait_for_ready(self, backup_name, timeout=DEFAULT_TIMEOUT_LONG,
                        namespace=DEFAULT_NAMESPACE):
@@ -217,10 +225,7 @@ class CRD(Base):
     def delete_restore(self, restore_name, namespace=DEFAULT_NAMESPACE):
         """Delete a VirtualMachineRestore (bookkeeping object cleanup)"""
         logging(f"Deleting VirtualMachineRestore {namespace}/{restore_name}")
-        return delete_cr(
-            HARVESTER_API_GROUP, HARVESTER_API_VERSION,
-            namespace, VIRTUALMACHINERESTORE_PLURAL, restore_name
-        )
+        return self._delete(VIRTUALMACHINERESTORE_PLURAL, restore_name, namespace)
 
     def get_backup_volume_names(self, backup_name, namespace=DEFAULT_NAMESPACE):
         """Return the Longhorn volume names recorded in the backup's

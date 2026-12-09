@@ -51,9 +51,10 @@ class lvm_driver_keywords:
             plural="settings", name="csi-driver-config")
         config = json.loads(
             setting.get("value") or setting.get("default") or "{}")
-        entry = config.get(LVM_DRIVER_NAME, {})
+        previous = config.get(LVM_DRIVER_NAME)
+        entry = dict(previous or {})
         if entry.get("volumeSnapshotClassName") == snapshot_class:
-            return
+            return previous
         entry["volumeSnapshotClassName"] = snapshot_class
         config[LVM_DRIVER_NAME] = entry
         self.obj_api.patch_cluster_custom_object(
@@ -62,6 +63,27 @@ class lvm_driver_keywords:
             body={"value": json.dumps(config)})
         logging(f"Registered {LVM_DRIVER_NAME} with snapshot class "
                 f"{snapshot_class} in csi-driver-config")
+        return previous
+
+    def restore_csi_driver_config(self, previous, snapshot_class="lvm-snapshot"):
+        """Restore only the entry this suite registered, preserving other drivers."""
+        setting = self.obj_api.get_cluster_custom_object(
+            group="harvesterhci.io", version="v1beta1",
+            plural="settings", name="csi-driver-config")
+        config = json.loads(setting.get("value") or setting.get("default") or "{}")
+        expected = dict(previous or {}, volumeSnapshotClassName=snapshot_class)
+        if config.get(LVM_DRIVER_NAME) == previous:
+            return
+        assert config.get(LVM_DRIVER_NAME) == expected, (
+            "LVM CSI configuration changed during the run; leaving it untouched")
+        if previous is None:
+            config.pop(LVM_DRIVER_NAME, None)
+        else:
+            config[LVM_DRIVER_NAME] = previous
+        self.obj_api.patch_cluster_custom_object(
+            group="harvesterhci.io", version="v1beta1",
+            plural="settings", name="csi-driver-config",
+            body={"value": json.dumps(config)})
 
     def remove_csi_driver_config(self):
         """Drop the LVM driver entry from the csi-driver-config setting."""

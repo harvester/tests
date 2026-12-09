@@ -3,7 +3,9 @@
 Layer 4: Component and its implementation
 """
 
-from constant import DEFAULT_NAMESPACE, DEFAULT_TIMEOUT_LONG, DEFAULT_TIMEOUT_SHORT
+from constant import (
+    BACKUP_TYPE_BACKUP, DEFAULT_NAMESPACE, DEFAULT_TIMEOUT_LONG, DEFAULT_TIMEOUT_SHORT,
+)
 from .base import Base
 
 
@@ -13,8 +15,9 @@ class Rest(Base):
     def __init__(self):
         super().__init__()
 
-    def create(self, vm_name, backup_name, namespace=DEFAULT_NAMESPACE):
-        return super().create(vm_name, backup_name, namespace)
+    def create(self, vm_name, backup_name, namespace=DEFAULT_NAMESPACE,
+               backup_type=BACKUP_TYPE_BACKUP):
+        return super().create(vm_name, backup_name, namespace, backup_type)
 
     def get(self, backup_name, namespace=DEFAULT_NAMESPACE):
         return super().get(backup_name, namespace)

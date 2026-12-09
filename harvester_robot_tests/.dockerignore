@@ -1,0 +1,6 @@
+# Connection details are mounted at runtime, never baked into the test image.
+.env
+.env.*
+!.env.example
+venv/
+__pycache__/
