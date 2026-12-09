@@ -225,6 +225,80 @@ VM should be moved off node
     ...    timeout=${timeout}
     RETURN    ${node}
 
+VM storage migration is started
+    [Arguments]    ${vm_name}    ${source_volume}    ${target_volume}
+    [Documentation]    Start an online storage migration of a VM volume to another volume
+    vm_keywords.storage_migrate_vm    ${vm_name}    ${source_volume}    ${target_volume}
+
+VM storage migration is cancelled
+    [Arguments]    ${vm_name}
+    vm_keywords.cancel_vm_storage_migration    ${vm_name}
+
+VM storage migration should be cancelled
+    [Arguments]    ${vm_name}
+    [Documentation]    Poll until KubeVirt has processed the cancellation, i.e. the VM
+    ...    no longer has the condition VolumesChange=True
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    VM Volumes Change Is Cancelled    ${vm_name}
+
+VM Volumes Change Is Cancelled
+    [Arguments]    ${vm_name}
+    &{res}=    Try To Get VM    ${vm_name}
+    Should Be True    ${res.success}    VM ${vm_name} does not exist: ${res.message}
+    ${conditions}=    Evaluate    $res['message'].get('status', {}).get('conditions', [])
+    # KubeVirt either sets VolumesChange=False (reason VolumesChangeCancellation) or removes it
+    ${changing}=    Evaluate    any(c.get('type') == 'VolumesChange' and c.get('status') == 'True' for c in $conditions)
+    Should Not Be True    ${changing}    VM ${vm_name} still has VolumesChange=True: ${conditions}
+
+VM migration is aborted
+    [Arguments]    ${vm_name}
+    vm_keywords.abort_vm_migration    ${vm_name}
+
+VM migration should reach phase
+    [Arguments]    ${vm_name}    @{phases}
+    [Documentation]    Wait until a VirtualMachineInstanceMigration of the VM is in one of the phases
+    ${migration}=    vm_keywords.wait_for_vm_migration_phase    ${vm_name}    ${phases}
+    RETURN    ${migration}
+
+VMI annotation should be one of
+    [Arguments]    ${vm_name}    ${key}    @{values}
+    [Documentation]    Poll until the VMI carries the annotation with one of the values
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    VMI Annotation Value Is One Of    ${vm_name}    ${key}    @{values}
+
+VMI Annotation Value Is One Of
+    [Arguments]    ${vm_name}    ${key}    @{values}
+    ${annotations}=    vm_keywords.get_vmi_annotations    ${vm_name}
+    Dictionary Should Contain Key    ${annotations}    ${key}
+    List Should Contain Value    ${values}    ${annotations}[${key}]
+
+VMI has an orphaned migration state
+    [Arguments]    ${vm_name}
+    [Documentation]    Give the VMI the migration annotations of a migration that does not exist.
+    ...    This is the state left behind when the last update of a deleted migration is lost.
+    &{annotations}=    Create Dictionary
+    ...    harvesterhci.io/migrationState=Migrating
+    ...    harvesterhci.io/migrationUID=00000000-0000-0000-0000-000000000000
+    vm_keywords.set_vmi_annotations    ${vm_name}    ${annotations}
+
+VMI annotation should be absent
+    [Arguments]    ${vm_name}    ${key}
+    [Documentation]    Poll until the VMI does not carry the annotation
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    VMI Annotation Is Not Present    ${vm_name}    ${key}
+
+VMI Annotation Is Not Present
+    [Arguments]    ${vm_name}    ${key}
+    ${annotations}=    vm_keywords.get_vmi_annotations    ${vm_name}
+    Dictionary Should Not Contain Key    ${annotations}    ${key}
+    ...    msg=VMI ${vm_name} should not carry annotation ${key}
+
+VM should eventually offer action
+    [Arguments]    ${vm_name}    ${action}
+    [Documentation]    Poll until the Harvester API offers the action for the VM
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    VM should offer action    ${vm_name}    ${action}
+
 Get VM annotations
     [Arguments]    ${vm_name}
     [Documentation]    Return the VM object's metadata.annotations as a dictionary
