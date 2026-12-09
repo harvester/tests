@@ -32,6 +32,56 @@ class image_keywords:
         logging(f'Uploading image {image_name} from {file_path}')
         return self.image.create_from_file(image_name, file_path, namespace)
 
+    def request_image_export(self, image_name, namespace='default'):
+        """Create the downloader that exports an image as qcow2"""
+        self.image.request_export(image_name, namespace)
+
+    def wait_for_image_export_ready(self, image_name, timeout=DEFAULT_TIMEOUT,
+                                    namespace='default'):
+        """Wait for the image's downloader to be Ready"""
+        return self.image.wait_for_export_ready(image_name, int(timeout), namespace)
+
+    def delete_image_export(self, image_name, namespace='default'):
+        """Delete the image's downloader, if any"""
+        self.image.delete_export(image_name, namespace)
+
+    def wait_for_image_export_deleted(self, image_name, timeout=DEFAULT_TIMEOUT,
+                                      namespace='default'):
+        """Wait for the image's downloader to be gone"""
+        self.image.wait_for_export_deleted(image_name, int(timeout), namespace)
+
+    def exported_image_should_be_qcow2_holding_image(self, image_name,
+                                                     size_alignment=4 * 1024 * 1024,
+                                                     timeout=DEFAULT_TIMEOUT,
+                                                     namespace='default'):
+        """
+        Download the image and check it is a qcow2 holding the whole image
+
+        The virtual size is read from the qcow2 header (big-endian u64 at
+        offset 24). The export converts the whole image volume, which storage
+        may round up: LVM allocates whole extents (4 MiB by default) while the
+        PVC still reports the requested size. So the virtual size must equal
+        the VirtualMachineImage's status.virtualSize rounded up to
+        size_alignment (pass 1 for storage that does not round).
+        """
+        image_size = self.image.get_virtual_size(image_name, namespace)
+        alignment = int(size_alignment)
+        expected = -(-image_size // alignment) * alignment
+        result = self.image.download(image_name, int(timeout), namespace)
+        header = result["header"]
+
+        assert result["filename"].endswith(".qcow2"), (
+            f"Exported file name is not a .qcow2: {result['filename']!r}")
+        assert len(header) >= 32, f"Exported image is truncated: {result['size']} bytes"
+        assert header[:4] == b"QFI\xfb", (
+            f"Exported image is not a qcow2, header starts with {header[:4]!r}")
+        virtual_size = int.from_bytes(header[24:32], "big")
+        assert image_size > 0 and virtual_size == expected, (
+            f"Exported qcow2 virtual size {virtual_size} != {expected} (image virtual "
+            f"size {image_size} rounded up to {alignment} bytes)")
+        logging(f"Exported image {image_name}: qcow2, virtual size {virtual_size} "
+                f"(image {image_size}), {result['size']} bytes")
+
     def wait_for_image_downloaded(self, image_name, timeout=DEFAULT_TIMEOUT):
         """Wait for image to be downloaded"""
         logging(f'Waiting for image {image_name} to be downloaded')
