@@ -1,6 +1,7 @@
 *** Settings ***
 Documentation    Common Keywords
 Library          ../libs/keywords/common_keywords.py
+Library          ../libs/keywords/kubeovn_keywords.py
 Resource         variables.resource
 
 

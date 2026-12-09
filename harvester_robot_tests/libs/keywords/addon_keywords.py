@@ -241,28 +241,6 @@ class addon_keywords:
             logging(f'Error checking whether addon {addon_name} exists: {e}', level='WARNING')
             return False
 
-    def wait_for_monitoring_pods_running(self, namespace, timeout=DEFAULT_TIMEOUT_LONG):
-        """
-        Wait for monitoring pods to be running
-
-        Args:
-            namespace: Kubernetes namespace where monitoring pods are deployed
-            timeout: Timeout in seconds
-        """
-        logging(f'Waiting for monitoring pods in namespace {namespace} to be running')
-        # Wait for Prometheus pods
-        self.addon.wait_for_pods_running(
-            namespace,
-            'app.kubernetes.io/name=prometheus',
-            int(timeout)
-        )
-        # Wait for Grafana pods
-        self.addon.wait_for_pods_running(
-            namespace,
-            'app.kubernetes.io/name=grafana',
-            int(timeout)
-        )
-
     def port_forward_to_prometheus(self, namespace, pod_name, local_port=9090):
         """
         Port forward to Prometheus pod
