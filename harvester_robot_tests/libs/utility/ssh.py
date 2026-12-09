@@ -9,7 +9,7 @@ internal implementation details (prefixed with `_`).
 """
 import os
 from io import StringIO
-from time import sleep
+from time import monotonic, sleep
 from datetime import datetime, timedelta
 
 from kubernetes import client
@@ -63,38 +63,39 @@ def _get_host_private_key():
     return RSAKey.from_private_key(StringIO(raw_key))
 
 
-def _get_vm_node_and_ip(vm_name, network="default", namespace=DEFAULT_NAMESPACE):
-    """Return (node_name, vm_ip) for the node currently running the VM and
-    the VM's own IP address on `network`.
-    """
+def _get_vm_node_and_ip(
+    vm_name, network="default", namespace=DEFAULT_NAMESPACE, timeout=DEFAULT_TIMEOUT
+):
+    """Wait for the VM's node and IP on `network`, returning both when available."""
     obj_api = client.CustomObjectsApi()
-    vmi = obj_api.get_namespaced_custom_object(
-        group=KUBEVIRT_API_GROUP,
-        version=KUBEVIRT_API_VERSION,
-        namespace=namespace,
-        plural=VIRTUALMACHINEINSTANCE_PLURAL,
-        name=vm_name
-    )
-
-    node_name = vmi.get('status', {}).get('nodeName')
-    # status.interfaces can be explicitly null (not just missing) before
-    # the VM's networking is fully up, and dict.get(key, default) only
-    # applies the default when the key is absent -- not when its value is
-    # None -- so `or []` is needed to avoid a TypeError iterating over
-    # None (instead of the intended AssertionError below).
-    interfaces = vmi.get('status', {}).get('interfaces') or []
-    vm_ip = next(
-        (iface.get('ipAddress') for iface in interfaces if iface.get('name') == network),
-        None
-    )
-
-    if not node_name or not vm_ip:
-        raise AssertionError(
-            f"VM {namespace}/{vm_name} does not have a node/IP yet "
-            f"(node={node_name}, ip={vm_ip})"
+    deadline = monotonic() + timeout
+    while True:
+        vmi = obj_api.get_namespaced_custom_object(
+            group=KUBEVIRT_API_GROUP,
+            version=KUBEVIRT_API_VERSION,
+            namespace=namespace,
+            plural=VIRTUALMACHINEINSTANCE_PLURAL,
+            name=vm_name
         )
+        status = vmi.get('status') or {}
+        node_name = status.get('nodeName')
+        interfaces = status.get('interfaces') or []
+        vm_ip = next(
+            (iface.get('ipAddress') for iface in interfaces if iface.get('name') == network),
+            None
+        )
+        if node_name and vm_ip:
+            return node_name, vm_ip
 
-    return node_name, vm_ip
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise AssertionError(
+                f"VM {namespace}/{vm_name} did not get a node/IP on network {network} "
+                f"within {timeout}s (node={node_name}, ip={vm_ip})"
+            )
+        logging(f"Waiting for VM {namespace}/{vm_name} node/IP on network {network} "
+                f"(node={node_name}, ip={vm_ip})")
+        sleep(min(3, remaining))
 
 
 def _get_node_internal_ip(node_name):
@@ -287,12 +288,12 @@ def _connect_to_vm_via_jumphost(
 
 def exec_command_in_vm(
     vm_name, command, username, pkey=None, network="default",
-    namespace=DEFAULT_NAMESPACE, timeout=DEFAULT_TIMEOUT
+    namespace=DEFAULT_NAMESPACE, timeout=DEFAULT_TIMEOUT, check=False
 ):
     """Execute `command` inside a VM's guest OS over SSH.
 
     Internally this:
-      1. Finds which Harvester host node currently runs the VM.
+      1. Waits for the VM's host node and IP address to appear in VMI status.
       2. SSHes into that host node (jump host) using SSH_PRIVATE_KEY.
       3. Ensures TCP forwarding is allowed on the host's sshd (disabled by
          default), so it can be used as a jump host. This is left enabled
@@ -316,11 +317,13 @@ def exec_command_in_vm(
         network: VM network interface name to read the IP address from
         namespace: k8s namespace of the VM
         timeout: seconds to wait for the VM to become reachable through the jump host
+        check: raise an error if the guest command exits unsuccessfully
 
     Returns:
         output: str, combined stdout and stderr (stdout followed by stderr)
     """
-    node_name, vm_ip = _get_vm_node_and_ip(vm_name, network, namespace)
+    deadline = monotonic() + timeout
+    node_name, vm_ip = _get_vm_node_and_ip(vm_name, network, namespace, timeout)
     host_ip = _get_node_internal_ip(node_name)
 
     logging(f"Executing command in VM {vm_name} ({vm_ip}) via host {node_name} ({host_ip})")
@@ -340,11 +343,18 @@ def exec_command_in_vm(
             host_client = _open_jumphost_connection(host_ip)
 
         vm_client = _connect_to_vm_via_jumphost(
-            host_client, vm_ip, username, pkey, timeout
+            host_client, vm_ip, username, pkey, max(0, deadline - monotonic())
         )
         try:
             _, out, err = vm_client.exec_command(command)
-            return out.read().decode() + err.read().decode()
+            output = out.read().decode() + err.read().decode()
+            if check:
+                exit_code = out.channel.recv_exit_status()
+                if exit_code != 0:
+                    raise AssertionError(
+                        f"Command in VM {vm_name} failed (exit {exit_code}): {output}"
+                    )
+            return output
         finally:
             vm_client.close()
     finally:
