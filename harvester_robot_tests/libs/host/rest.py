@@ -182,6 +182,24 @@ class Rest(Base):
     def remove_lh_node_disk_tag(self, node_name, disk_name, tag):
         return super().remove_lh_node_disk_tag(node_name, disk_name, tag)
 
+    def delete_node(self, node_name):
+        raise NotImplementedError(self.unsupported_msg)
+
+    def add_node_finalizer(self, node_name, finalizer):
+        raise NotImplementedError(self.unsupported_msg)
+
+    def remove_node_finalizer(self, node_name, finalizer):
+        raise NotImplementedError(self.unsupported_msg)
+
+    def set_lh_node_eviction_requested(self, node_name, requested):
+        raise NotImplementedError(self.unsupported_msg)
+
+    def create_lh_node(self, node_name):
+        raise NotImplementedError(self.unsupported_msg)
+
+    def delete_lh_node(self, node_name):
+        raise NotImplementedError(self.unsupported_msg)
+
     def cleanup(self):
         """Clean up host test artifacts"""
         logging('Cleaning up host test artifacts')

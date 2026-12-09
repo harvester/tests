@@ -4,6 +4,12 @@ Library          Collections
 Library          ../libs/keywords/common_keywords.py
 Library          ../libs/keywords/host_keywords.py
 
+*** Variables ***
+# Set by Harvester on a Longhorn node when it disables scheduling for a host removal
+${LONGHORN_NODE_CLEANUP_ANNOTATION}    harvesterhci.io/longhorn-node-cleanup-disabled-scheduling
+# Test-owned finalizer that keeps a deleted Kubernetes node visible while it is being removed
+${HOST_REMOVAL_HOLD_FINALIZER}         robot.harvesterhci.io/hold-host-removal
+
 *** Keywords ***
 Get node ${node_id}
     ${node_name}=    get_node_by_index    ${node_id}
@@ -195,3 +201,134 @@ Cordon all the standard nodes except named ${node_name}
     END
     Log    Cordoned ${cordoned}; only ${node_name} is schedulable
     RETURN    ${cordoned}
+
+# Host removal and Longhorn node cleanup (harvester/harvester#12534)
+Host ${node_name} should be removable
+    [Documentation]    Fail unless the host exists, is not a control-plane node and is
+    ...    not the only node of the cluster
+    ${exists}=    host_keywords.node_exists    ${node_name}
+    Should Be True    ${exists}    Host ${node_name} does not exist
+    ${control_plane_nodes}=    List Control Plane Nodes
+    Should Not Contain    ${control_plane_nodes}    ${node_name}
+    ...    Host ${node_name} is a control-plane node, pick a worker host to remove
+    ${node_count}=    Get cluster node count
+    Should Be True    ${node_count} > 1    Cannot remove the only host of the cluster
+
+Longhorn node ${node_name} should allow scheduling
+    ${allowed}=    host_keywords.get_lh_node_allow_scheduling    ${node_name}
+    Should Be True    ${allowed}    Scheduling is disabled on Longhorn node ${node_name}
+
+Longhorn node ${node_name} should not be marked for removal
+    ${value}=    host_keywords.get_lh_node_annotation
+    ...    ${node_name}    ${LONGHORN_NODE_CLEANUP_ANNOTATION}
+    Should Be Empty    ${value}
+    ...    Longhorn node ${node_name} has ${LONGHORN_NODE_CLEANUP_ANNOTATION}=${value}
+
+Longhorn node ${node_name} scheduling should be disabled for removal
+    ${allowed}=    host_keywords.get_lh_node_allow_scheduling    ${node_name}
+    Should Not Be True    ${allowed}    Scheduling is still enabled on Longhorn node ${node_name}
+    ${value}=    host_keywords.get_lh_node_annotation
+    ...    ${node_name}    ${LONGHORN_NODE_CLEANUP_ANNOTATION}
+    Should Be Equal    ${value}    true
+    ...    Longhorn node ${node_name} is missing ${LONGHORN_NODE_CLEANUP_ANNOTATION}=true
+
+Wait until Longhorn node ${node_name} scheduling is disabled for removal
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    Longhorn node ${node_name} scheduling should be disabled for removal
+
+Longhorn node ${node_name} scheduling stays disabled for ${duration}
+    [Documentation]    Check that nothing enables scheduling again while the host is
+    ...    being removed
+    Longhorn node ${node_name} scheduling should be disabled for removal
+    Sleep    ${duration}
+    Longhorn node ${node_name} scheduling should be disabled for removal
+
+Longhorn nodes of existing hosts should not be marked for removal
+    [Documentation]    Read-only: every host that is not being removed has a Longhorn
+    ...    node that Harvester did not mark for removal and that Longhorn does not
+    ...    report as KubernetesNodeGone
+    @{nodes}=    host_keywords.list_nodes
+    FOR    ${node}    IN    @{nodes}
+        ${node_name}=    Set Variable    ${node}[name]
+        ${deleting}=    host_keywords.is_node_being_deleted    ${node_name}
+        IF    ${deleting}    CONTINUE
+        ${exists}=    host_keywords.lh_node_exists    ${node_name}
+        Should Be True    ${exists}    Host ${node_name} has no Longhorn node
+        Longhorn node ${node_name} should not be marked for removal
+        ${reason}=    host_keywords.get_lh_node_ready_reason    ${node_name}
+        Should Not Be Equal    ${reason}    KubernetesNodeGone
+        ...    Longhorn reports the Kubernetes node of host ${node_name} as gone
+    END
+
+Evict Longhorn node ${node_name}
+    host_keywords.set_lh_node_eviction_requested    ${node_name}    ${True}
+
+Longhorn node ${node_name} should have no replicas or engines
+    ${counts}=    host_keywords.count_lh_node_replicas_and_engines    ${node_name}
+    Should Be Equal As Integers    ${counts}[replicas]    0
+    ...    ${counts}[replicas] replicas are still on Longhorn node ${node_name}
+    Should Be Equal As Integers    ${counts}[engines]    0
+    ...    ${counts}[engines] engines are still on Longhorn node ${node_name}
+
+Wait until Longhorn node ${node_name} has no replicas or engines
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    Longhorn node ${node_name} should have no replicas or engines
+
+Hold removal of host ${node_name}
+    [Documentation]    Add a test-owned finalizer, so that the Kubernetes node stays
+    ...    visible with a deletion timestamp after it is deleted
+    host_keywords.add_node_finalizer    ${node_name}    ${HOST_REMOVAL_HOLD_FINALIZER}
+
+Release removal of host ${node_name}
+    host_keywords.remove_node_finalizer    ${node_name}    ${HOST_REMOVAL_HOLD_FINALIZER}
+
+Delete host ${node_name}
+    [Documentation]    Delete the Kubernetes node of the host, as Hosts > Delete does
+    host_keywords.delete_node    ${node_name}
+
+Host ${node_name} should be being deleted
+    ${deleting}=    host_keywords.is_node_being_deleted    ${node_name}
+    Should Be True    ${deleting}    Host ${node_name} has no deletion timestamp
+
+Wait until host ${node_name} is being deleted
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    Host ${node_name} should be being deleted
+
+Host ${node_name} should not exist
+    ${exists}=    host_keywords.node_exists    ${node_name}
+    Should Not Be True    ${exists}    Host ${node_name} still exists
+
+Wait until host ${node_name} is deleted
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    Host ${node_name} should not exist
+
+Longhorn node ${node_name} should not exist
+    ${exists}=    host_keywords.lh_node_exists    ${node_name}
+    Should Not Be True    ${exists}    Longhorn node ${node_name} still exists
+
+Wait until Longhorn node ${node_name} is deleted
+    Wait Until Keyword Succeeds    ${WAIT_TIMEOUT}    ${RETRY_INTERVAL}
+    ...    Longhorn node ${node_name} should not exist
+
+Restore host ${node_name} after an aborted removal
+    [Documentation]    Teardown: always drop the test finalizer; if the host was not
+    ...    deleted, cancel the Longhorn eviction and uncordon it again
+    IF    '${node_name}' == '${EMPTY}'    RETURN
+    Run Keyword And Ignore Error    Release removal of host ${node_name}
+    ${exists}=    host_keywords.node_exists    ${node_name}
+    ${deleting}=    host_keywords.is_node_being_deleted    ${node_name}
+    IF    ${exists} and not ${deleting}
+        Run Keyword And Ignore Error
+        ...    host_keywords.set_lh_node_eviction_requested    ${node_name}    ${False}
+        Run Keyword And Ignore Error    Uncordon node named    ${node_name}
+    END
+
+Create Longhorn node ${node_name} for a missing host
+    [Documentation]    Create a Longhorn node without disks for a host name that has no
+    ...    Kubernetes node, like the Longhorn node left behind by an earlier host removal
+    ${exists}=    host_keywords.node_exists    ${node_name}
+    Should Not Be True    ${exists}    Host ${node_name} exists
+    host_keywords.create_lh_node    ${node_name}
+
+Delete Longhorn node ${node_name}
+    host_keywords.delete_lh_node    ${node_name}

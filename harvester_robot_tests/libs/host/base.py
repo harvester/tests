@@ -87,3 +87,33 @@ class Base(ABC):
     def remove_lh_node_disk_tag(self, node_name, disk_name, tag):
         """Remove a tag from a Longhorn node disk"""
         raise NotImplementedError(self.unsupported_msg)
+
+    @abstractmethod
+    def delete_node(self, node_name):
+        """Delete the Kubernetes node of a host"""
+        raise NotImplementedError(self.unsupported_msg)
+
+    @abstractmethod
+    def add_node_finalizer(self, node_name, finalizer):
+        """Add a finalizer to a node"""
+        raise NotImplementedError(self.unsupported_msg)
+
+    @abstractmethod
+    def remove_node_finalizer(self, node_name, finalizer):
+        """Remove a finalizer from a node"""
+        raise NotImplementedError(self.unsupported_msg)
+
+    @abstractmethod
+    def set_lh_node_eviction_requested(self, node_name, requested):
+        """Request or cancel the eviction of a Longhorn node"""
+        raise NotImplementedError(self.unsupported_msg)
+
+    @abstractmethod
+    def create_lh_node(self, node_name):
+        """Create a Longhorn node"""
+        raise NotImplementedError(self.unsupported_msg)
+
+    @abstractmethod
+    def delete_lh_node(self, node_name):
+        """Delete a Longhorn node"""
+        raise NotImplementedError(self.unsupported_msg)
