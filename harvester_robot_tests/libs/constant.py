@@ -70,6 +70,8 @@ LVM_VG_DM_THIN = "vg-dm-thin"
 LVM_VG_STRIPED = "vg-dm-striped"
 LONGHORN_SYSTEM_NAMESPACE = "longhorn-system"
 LARGE_DISK_BYTE = TEBIBYTE
+# Minimum size for a data disk to be usable by the LHv2 test suite
+MIN_DATA_DISK_SIZE_BYTES = 40 * GIBIBYTE
 
 # VM States
 VM_STATE_STOPPED = "Stopped"
