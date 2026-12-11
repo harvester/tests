@@ -1,11 +1,10 @@
 # Table Of Contents
 
 - [Overview](#overview)
-- [Test Documentation](#test_document)
-    - [Add New Test Document](#new_test_doc)
-    - [Generating the test doc sites](#generating_docs)
 - [Backend Tests](#backend)
-    - [Prerequisites](#prerequisites)
+    - [Robot Framework Tests](#robot)
+    - [Pytest Tests](#pytest)
+    - [Prerequisites (pytest)](#prerequisites)
     - [Configure Options in config.yml](#configure_options)
         - [Deprecated Config Options](#deprecated_config)
         - [Minimal Config Options](#minimal_config)
@@ -15,80 +14,36 @@
         - [Host Config Options](#host_config)
         - [Terraform Config Options](#terraform_config)
         - [Rancher Integration Config Options](#rancher_config)
-    - [Run Tests](#run_tests)
+    - [Run Tests (pytest)](#run_tests)
     - [Contribute](#contribute)
         - [Add New Tests](#add_new_test)
-- [Frontend Tests](#frontend)
-    - [Generating test skeletons](#generating_skels)
 
 
 # Overview <a name="overview" />
-This repository contains the Harvester backend (pytest) test, frontend (cypress) test and test documentation.  You can look into the part that you are interested in.
-
-
-
-# Test Documentation <a name="test_document"/>
-The manual test cases are accessible [here](https://harvester.github.io/tests/manual/).
-
-Some scenarios are hard to test using the automation tests and are documented as manual test cases that need to be verified before release.
-
-The manual test case pages can be edited under `docs/content/manual/`.
-
-
-## Add New Test Document <a name="new_test_doc"/>
-To categorize tests, place them in sub-directories under `docs/content/manual/`.
-These sub-directories must contain a file named `_index.md` with the following:
-```markdown
----
-title: Name of Test Category
----
-Optional description regarding the test category.
-```
-
-Each test page should be structured as such:
-```markdown
----
-title: Name of Test Case
----
-Related issue: https://github.com/harvester/harvester/issues/#id
-
-Description of the test case.
-```
-
-Both of these files can contain Markdown in the title and page body.
-
-
-## Generating the test doc sites <a name="generating_docs" />
-You can generate all of the test sites locally with the `Makefile`. There are a few of pre-requisites for it to work.
-- golang and [Hugo](https://gohugo.io/getting-started/installing/)
-- python3 and pip
-- nodejs and npm
-
-The makefile allows you to do the following
-- `make all`
-     - This will create all of the docs sites and put them into `docs/public/`
-- `make run-docs`
-     - This will clean out all of the directories, then generate backend and frontend docs, then generate a hugo server that outputs at `/tmp/hugo/` and run a local web server that you can use to look at all of the docs locally.
-     - It will auto-regenerate any hugo manual tests, but won't update with the backend and frontend in real time. You will have to run it again.
-- `make backend`
-     - this will generate the docs for the Python e2e tests. They will generate at `harvester_e2e_tests/harvester_e2e_tests/`
-- `make frontend`
-     - This will generate the docs for the Cypress frontend e2e tests at `cypress/docs/`
-- `make clean`
-     - This will delete all of the static site assets in
-          - `docs/public/`
-          - `cypress/docs`
-          - `harvester_e2e_tests/harvester_e2e_tests`
+This repository contains the Harvester backend tests (Robot Framework and pytest). You can look into the part that you are interested in.
 
 
 
 # Backend Tests <a name="backend"/>
-The end-to-end backend test implemented using Python [pytest][pytest] framework, relying on Harvester's API calls. All test cases placed under `harvester_e2e_tests` with the following convention:
+Backend tests are written in two frameworks:
+- **Robot Framework** (`harvester_robot_tests/`) - the target framework. **Any new test case must be added here**, and every robot test case must have a `[Documentation]` (no test skeletons). See [harvester_robot_tests/README.md](harvester_robot_tests/README.md) for setup, configuration, running and writing tests.
+- **pytest** (`harvester_e2e_tests/`) - legacy. Still run and maintained while tests are migrated to Robot suite by suite.
+
+## Robot Framework Tests <a name="robot" />
+At a glance (details in the [robot README](harvester_robot_tests/README.md)):
+- 4-layer architecture: `tests/*.robot` -> `keywords/*.resource` -> `libs/keywords/*_keywords.py` -> `libs/<component>/*.py`. Layers must not be skipped.
+- Runs against a Harvester cluster via CRD (default) or REST (`HARVESTER_OPERATION_STRATEGY`); configured by `.env`, not `config.yml`.
+- Run with `./run.sh` from `harvester_robot_tests/`, e.g. `./run.sh -i pr-baseline`.
+
+## Pytest Tests <a name="pytest" />
+The pytest end-to-end tests rely on Harvester's API calls. Test cases are placed under `harvester_e2e_tests` with the following convention:
    1. `apis/` - Fundamental test cases which only relying on Harvester cluster and its API.
    1. `integrations/` - General test cases relying on external resource accessibility.  Most test cases are placed in here and need several configuration options inputted by `config.yml`
    1. `scenarios/` - Test cases to fit specific scenarios.
 
-## Prerequisites <a name="prerequisites" />
+When a pytest case is ported to Robot, add the `@pytest.mark.robot_ported` mark to it.
+
+## Prerequisites (pytest) <a name="prerequisites" />
 - Existing Harvester cluster
 - Python3, version >= `3.6`
 - tox (optional)
@@ -97,7 +52,7 @@ The (e2e) tests are expected to be ran against a given Harvester cluster. In add
 
 
 ## Configure Options in config.yml <a name="configure_options" />
-The section is targeting to explain configure options and test cases depends on.
+The section explains the configure options the **pytest** test cases depend on. `config.yml` is only applicable to pytest.
 Notice that configuration options in [config.yml](config.yml) can be overwritten by command line parameters.
 For example, to overwrite the `endpoint` option, we can use the `--endpoint` parameter while running the tests.
 
@@ -174,7 +129,7 @@ Optionally, in order to run the Rancher integration tests, an external Rancher c
 
 
 
-## Run Tests <a name="run_tests" />
+## Run Tests (pytest) <a name="run_tests" />
 Prior to running the (e2e) tests, you must edit [config.yml](config.yml) to provide the correct configuration.
 
 You can execute tests via [tox][tox] or python command; to execute without tox, you will need to install dependencies first. (via `pip install -r test-requirements.txt`, we will recommend to use **virtual environment** for it)
@@ -214,33 +169,7 @@ You can check pytest's [documentation](https://docs.pytest.org/en/latest/usage.h
 
 
 ## Contribute <a name="contribute" />
-
-### Test Skeletons
-A backend test skeleton looks like this:
-
-```python
-@pytest.mark.skip(reason="TODO")
-def test_single_replica_failed_during_engine_start():
-    """
-    Test if the volume still works fine when there is
-    an invalid replica/backend in the engine starting phase.
-
-    Prerequisite:
-    Setting abc = true
-
-    1. Create a pod using Longhorn volume.
-    2. Write some data to the volume then get the md5sum.
-    3...
-    """
-    pass
-```
-
-Make sure:
-1. Add @pytest.mark.skip(reason="TODO") to indicate this test should be skipped due to it’s not implemented.
-1. Don’t fill in the parameter (fixture) of the function.
-1. Describe the test case purpose and steps well in the docstring/comment.
-1. Add pass at the end of the function.
-1. Don’t assume the default setting will always work. Call out the expected settings in the prerequisite and they should be set explicitly at the beginning of the test. Use the fixture client or others to reset any changed settings back to default.
+New tests go to Robot Framework. The guidelines below only apply to maintaining existing pytest tests.
 
 ### Test Fixture <a name="add_new_fixture"/>
 - Shareable fixture
@@ -252,14 +181,11 @@ Make sure:
 
 ### Add New Tests <a name="add_new_test" />
 
-Here are the general guidelines for adding a new e2e test:
+Here are the general guidelines for changing a pytest e2e test:
 - File name should starts with `test_`
 - Add Markers for new Test
     - Priority markers: `p0`, `p1` and `p2`
     - At least add 1 topic marker
-- New e2e Test(s) should be corresponding to **ONLY** one [manual test case][Harvester manual test cases],
-    - When the Manual test case having several sub tests, use `TestClass` for it.
-- ONLY update old e2e test case when corresponding manual test case going to be updated
 - Any constants should be unique or inputted by configuration
 - Any delay (sleep) should have explicit reason
 - Make sure tear down is safe for other tests
@@ -270,9 +196,6 @@ Here are the general guidelines for adding a new e2e test:
 
 
 
-# Frontend Tests <a name="frontend"/>
-Refer https://github.com/harvester/harvester-ui-tests for frontend tests
-
 [tox]: https://tox.readthedocs.io/en/latest/
 [pip]: https://pip.pypa.io/en/stable/
 [flake8]: https://flake8.pycqa.org/en/latest/
@@ -281,7 +204,6 @@ Refer https://github.com/harvester/harvester-ui-tests for frontend tests
 [pytest markers]: https://docs.pytest.org/en/6.2.x/example/markers.html
 [terraform]: https://www.terraform.io/
 [AWS S3]: https://aws.amazon.com/s3/
-[Harvester manual test cases]: https://github.com/harvester/tests/tree/main/docs/content/manual
 
 
 # Build `requirements.txt` for Robot or `test-requirements.txt` for base tests:
