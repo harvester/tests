@@ -50,43 +50,41 @@ class storage_keywords:
     def get_blockdevice(self, name, namespace):
         return self.blockdevice.get(name, namespace)
 
+    @staticmethod
+    def _is_nvme_blockdevice(blockdevice):
+        try:
+            device_status = blockdevice.get("status", {}).get("deviceStatus", {})
+            details = device_status.get("details", {})
+            return any("nvme" in str(v).lower() for v in (
+                details.get("storageController", ""),
+                device_status.get("devPath", ""),
+                details.get("busPath", ""),
+            ))
+        except Exception:
+            logging(f"Unable to determine NVMe for blockdevice {blockdevice}", level="WARNING")
+            return False
+
     def list_nvme_blockdevices(self, namespace):
-        blockdevices = self.list_blockdevices(namespace)
-        nvme_blockdevices = []
-
         logging(f"Finding NVMe blockdevices in namespace {namespace}")
-        for blockdevice in blockdevices:
-            try:
-                device_status = blockdevice.get("status", {}).get("deviceStatus", {})
-                details = device_status.get("details", {})
-                storage_controller = str(details.get("storageController", "")).lower()
-                dev_path = str(device_status.get("devPath", "")).lower()
-                bus_path = str(details.get("busPath", "")).lower()
-
-                is_nvme = (
-                    "nvme" in storage_controller or
-                    "nvme" in dev_path or
-                    "nvme" in bus_path
-                )
-            except Exception:
-                is_nvme = False
-                logging(
-                    f"Unable to determine NVMe for blockdevice {blockdevice}", level="WARNING"
-                )
-
-            if is_nvme:
-                nvme_blockdevices.append(blockdevice)
-
+        nvme_blockdevices = [bd for bd in self.list_blockdevices(namespace)
+                             if self._is_nvme_blockdevice(bd)]
         logging(f"Found {len(nvme_blockdevices)} NVMe blockdevices in namespace {namespace}")
         return nvme_blockdevices
 
     def pick_unprovisioned_nvme_disks(self, namespace: str) -> dict:
+        """Pick one unprovisioned data disk per standard node.
+
+        NVMe disks are preferred; other disk types (e.g. virtio in virtualized
+        pipelines) are used as a fallback when a node has no free NVMe disk.
+        """
         standard_node_names = self.host.get_standard_nodes()
         logging(f"Standard nodes: {standard_node_names}")
 
-        large_disks = self.list_nvme_blockdevices(namespace)
+        # Sort so NVMe candidates come first; the first candidate per node wins
+        candidates = sorted(self.list_blockdevices(namespace),
+                            key=lambda bd: not self._is_nvme_blockdevice(bd))
         unprovisioned_disk_by_node = {}
-        for blockdevice in large_disks:
+        for blockdevice in candidates:
             node_name = blockdevice.get("spec", {}).get("nodeName")
             if not node_name or node_name not in standard_node_names:
                 continue
@@ -97,13 +95,15 @@ class storage_keywords:
             if not disk_name:
                 continue
 
-            disk_provision_phase = blockdevice.get("status", {}).get("provisionPhase")
-            if disk_provision_phase != "Unprovisioned":
+            status = blockdevice.get("status", {})
+            if status.get("provisionPhase") != "Unprovisioned":
+                continue
+            if status.get("deviceStatus", {}).get("details", {}).get("deviceType") != "disk":
                 continue
 
             unprovisioned_disk_by_node[node_name] = disk_name
 
-        logging(f"Picked unprovisioned NVMe disks: {unprovisioned_disk_by_node}")
+        logging(f"Picked unprovisioned data disks: {unprovisioned_disk_by_node}")
         return unprovisioned_disk_by_node
 
     def provision_longhorn_storage(self, disk_name: str, engine_version: str, namespace: str):

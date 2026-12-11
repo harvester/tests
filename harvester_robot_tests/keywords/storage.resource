@@ -58,7 +58,7 @@ Standard Nodes Have No v2 IM Pods
 
 # Provision LHv2 Storages
 Get Available NVMe Disks
-    [Documentation]    Check if there are 1 to 3 unprovisioned data disks
+    [Documentation]    Check if there are 1 to 3 unprovisioned data disks (NVMe preferred, any disk type as fallback)
     &{node_nvme_map}=    storage_keywords.pick_unprovisioned_nvme_disks    ${LONGHORN_NAMESPACE}
     &{node_nvme_map}=    Evaluate    dict(list($node_nvme_map.items())[:3])
     ${nvme_count}=    Get Length    ${node_nvme_map}
