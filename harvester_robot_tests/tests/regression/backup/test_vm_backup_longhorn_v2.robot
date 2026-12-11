@@ -45,7 +45,7 @@ ${RESTORED_VM_NAME}    ${EMPTY}
 
 *** Test Cases ***
 VM With LHv2 Data Volume Does Not Offer Backup Action
-    [Tags]    p0    issue-11970
+    [Tags]    p0
     [Documentation]    #11970: no CDI PVC, so the former check offered `backup`.
     ...    The stopped VM's PVCs may still be provisioning (unbound PVCs keep `backup`),
     ...    so the assertions are retried.
@@ -56,25 +56,25 @@ VM With LHv2 Data Volume Does Not Offer Backup Action
     ...    VM should not offer action    ${LHV2_DATA_VM_NAME}    backup
 
 Backup Of LHv2 VM Is Rejected
-    [Tags]    p0    issue-11934
+    [Tags]    p0
     Given VM should be running    ${LHV2_VM_NAME}
     Then VM backup creation should be rejected    ${LHV2_VM_NAME}    backup-${LHV2_VM_NAME}
     ...    *contains Longhorn v2 volume*
 
 Snapshot Of LHv2 VM Is Created
-    [Tags]    p0    issue-11934    issue-11970
+    [Tags]    p0
     Given VM should be running    ${LHV2_VM_NAME}
     When Snapshot is created    ${LHV2_VM_NAME}    ${SNAPSHOT_NAME}
     Then Snapshot should be ready    ${SNAPSHOT_NAME}
 
 Snapshot Of LHv2 VM Is Restored To New VM
-    [Tags]    p0    issue-11934    issue-11970
+    [Tags]    p0
     Given Snapshot should be ready    ${SNAPSHOT_NAME}
     When Snapshot is restored to new VM    ${SNAPSHOT_NAME}    ${RESTORED_VM_NAME}
     Then VM should be running    ${RESTORED_VM_NAME}
 
 Restored LHv2 VM Does Not Offer Backup Action
-    [Tags]    p0    issue-11970
+    [Tags]    p0
     [Documentation]    #11970 repro: the root PVC of a VM restored from a snapshot
     ...    is no CDI DataVolume PVC, so the former check offered `backup`
     Given VM should be running    ${RESTORED_VM_NAME}
