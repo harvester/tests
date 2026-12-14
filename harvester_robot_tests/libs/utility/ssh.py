@@ -372,7 +372,9 @@ def exec_command_on_node(node_name, command, host_ip=None):
 
     host_client = _open_jumphost_connection(host_ip)
     try:
-        _, out, err = host_client.exec_command(command)
+        # Test helper: `command` is a fixed string from the calling test library,
+        # never user input, so Bandit's paramiko warning does not apply.
+        _, out, err = host_client.exec_command(command)  # nosec B601
         return out.read().decode(), err.read().decode()
     finally:
         host_client.close()
