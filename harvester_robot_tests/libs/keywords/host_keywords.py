@@ -9,6 +9,7 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../'))) # noqa E402
 from utility.utility import logging # noqa E402
 from host import Host # noqa E402
+from host import ipv6 # noqa E402
 from constant import DEFAULT_TIMEOUT_SHORT, DEFAULT_TIMEOUT # noqa E402
 
 
@@ -134,3 +135,18 @@ class host_keywords:
         disks = (lh_node or {}).get("spec", {}).get("disks", {})
         tags = disks.get(disk_name, {}).get("tags", [])
         return tag in tags
+
+    def get_host_ipv6_state_failures(self):
+        """Mismatches between install.ipfamilies and the IPv6 state of every host"""
+        logging('Checking host IPv6 state against install.ipfamilies')
+        return ipv6.host_ipv6_state_failures()
+
+    def get_node_pod_cidr_failures(self):
+        """Nodes whose internal IPs or podCIDRs do not match their IP family choice"""
+        logging('Checking node internal IPs and podCIDRs against install.ipfamilies')
+        return ipv6.node_pod_cidr_failures()
+
+    def get_ip_family_mismatch_failures(self):
+        """Non-empty when nodes disagree on dual-stack vs IPv4-only"""
+        logging('Checking all nodes share the same IP family choice')
+        return ipv6.ip_family_mismatch_failures()

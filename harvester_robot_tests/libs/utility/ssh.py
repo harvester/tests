@@ -349,3 +349,30 @@ def exec_command_in_vm(
             vm_client.close()
     finally:
         host_client.close()
+
+
+def exec_command_on_node(node_name, command, host_ip=None):
+    """Execute `command` on a Harvester host node over SSH.
+
+    Uses the same SSH_PRIVATE_KEY and `rancher` user as the jump-host
+    connection of `exec_command_in_vm`.
+
+    Arguments:
+        node_name: name of the node, used to look up its InternalIP
+        command: shell command to run on the node
+        host_ip: address to connect to; defaults to the node's first
+            InternalIP. Pass it explicitly on dual-stack nodes to force
+            the IPv4 address.
+
+    Returns:
+        (stdout, stderr): str, str
+    """
+    host_ip = host_ip or _get_node_internal_ip(node_name)
+    logging(f"Executing command on node {node_name} ({host_ip}): {command}")
+
+    host_client = _open_jumphost_connection(host_ip)
+    try:
+        _, out, err = host_client.exec_command(command)
+        return out.read().decode(), err.read().decode()
+    finally:
+        host_client.close()

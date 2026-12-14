@@ -31,7 +31,7 @@ v1.9 installers always wrote `/etc/sysctl.d/zz-harvester-enable-ipv6.conf` (`dis
    * `cat /etc/sysctl.d/zz-harvester-enable-ipv6.conf` -> three keys `= 1`
    * `ip -6 -o addr show scope global` -> empty; the NetworkManager profile of the management device, i.e. the interface holding the node's management IPv4 address (`mgmt-br`, or its VLAN device on a tagged management network) (`nmcli -t -f NAME,DEVICE connection show --active`, then `nmcli -g ipv6.method connection show <NAME>`) -> `disabled`
 1. Reboot a node a second time: values remain `1` (persisted by the OEM file, not applied once).
-1. Automated equivalent: `test_verify_ipv6_state` in `harvester_e2e_tests/integrations/test_upgrade.py` (it runs after the nodes are upgraded and is skipped when the upgrade target is older than v1.10).
+1. Automated equivalent: run `harvester_robot_tests/tests/regression/host/test_ipv6_host.robot` against the upgraded cluster (it is skipped when the cluster is older than v1.10).
 
 ### Workload survives the upgrade (3-node cluster)
 1. After the upgrade finished and all nodes are Ready, compare with the baseline: `kubectl get vmi -A -o wide`, `kubectl get nodes -o wide`
@@ -61,4 +61,4 @@ v1.9 installers always wrote `/etc/sysctl.d/zz-harvester-enable-ipv6.conf` (`dis
 * Networks, `storage-network`, `vm-migration-network` and the enabled addons are intact after the upgrade.
 * VMs on the VLAN and overlay networks are Running with unchanged addresses and data, can be live migrated, and survive a node reboot.
 * The cluster is still single-stack; the dual-stack feature does not change any service or reject existing IPv4 configuration.
-* Only the node IPv6 state is automated (`test_verify_ipv6_state`); the networks, VM and addon checks are manual.
+* Only the node IPv6 state is automated (`test_ipv6_host.robot`); the networks, VM and addon checks are manual.

@@ -59,7 +59,7 @@ Dual-stack expectations vs IPv4-only expectations:
 1. Reboot a node: all of the above still hold (sysctl is persisted, not just applied at runtime).
 1. Dual-stack: `ping -6` between two nodes' global addresses; create a pod/VM and check it receives both pod IPs (`kubectl get pod -o jsonpath='{.status.podIPs}'`).
 1. IPv4-only: `ping -6 ::1` fails; `ip -6 addr` shows no `lo` `::1`.
-1. Automated equivalent: `pytest harvester_e2e_tests/integrations/test_ipv6_host.py` (it reads `ipfamilies` and asserts the table above via API + SSH).
+1. Automated equivalent: `harvester_robot_tests/tests/regression/host/test_ipv6_host.robot` (it reads `ipfamilies` and asserts the table above via the Kubernetes API + SSH).
 
 ### Unattended / PXE / re-run
 1. Config file (PXE/`install.automatic`) with `install.ipfamilies: [IPv4, IPv6]`: same results as in "Node state after install", no UI warning.
