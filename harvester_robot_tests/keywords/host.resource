@@ -3,7 +3,6 @@ Documentation    Host/Node Keywords
 Library          Collections
 Library          ../libs/keywords/common_keywords.py
 Library          ../libs/keywords/host_keywords.py
-Resource         common.resource
 
 *** Keywords ***
 Get node ${node_id}
@@ -196,12 +195,6 @@ Cordon all the standard nodes except named ${node_name}
     END
     Log    Cordoned ${cordoned}; only ${node_name} is schedulable
     RETURN    ${cordoned}
-
-Skip If IPv6 Does Not Follow Install Choice
-    [Documentation]    Host IPv6 follows `install.ipfamilies` only from v1.10;
-    ...    v1.9 intentionally enables IPv6 on IPv4-only hosts, so skip there.
-    ${supported}=    common.Cluster Version Is At Least    1.10.0
-    Skip If    not ${supported}    IPv6 follows install.ipfamilies only from v1.10
 
 Host IPv6 State Should Match Install Choice
     [Documentation]    Per node: /oem/harvester.config, kernel sysctl (runtime and
