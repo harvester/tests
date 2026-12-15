@@ -34,14 +34,15 @@ if [ -x "$TERDIR/bin/terraform" ] ; then
 fi
 
 pushd "$TERDIR"
-`wget -q ${DOWNLOAD_URL} -O terraform_bin.zip`
+wget -q ${DOWNLOAD_URL} -O terraform_bin.zip
+echo "${TERRAFORM_CHECKSUM}  terraform_bin.zip" | sha256sum -c
+
 ## extract archive
 unzip -o terraform_bin.zip 
 terraform_bin=${TERDIR}/bin
 
 mkdir -p "${terraform_bin}"
-echo "${TERRAFORM_CHECKSUM}  terraform" | sha256sum -c \
-    && chmod +x terraform \
-    && mv terraform ${terraform_bin}
-rm -rf terraform_bin.zip
+chmod +x terraform
+mv terraform ${terraform_bin}
+rm -rf terraform_bin.zip LICENSE.txt
 popd
