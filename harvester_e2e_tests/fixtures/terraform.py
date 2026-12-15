@@ -264,18 +264,18 @@ class TerraformHarvester:
 
         if provider_version == "0.0.0-dev":
             local_plugin_path = "./registry.terraform.io/harvester/harvester/0.0.0-dev"
+            binary_name = "terraform-provider-harvester_v0.0.0-dev"
             docker_plugin_path = (
                 "/root/.terraform.d/plugins/terraform.local/local/"
-                "harvester/0.0.0-dev/linux_amd64/terraform-provider-harvester_v0.0.0-dev"
+                f"harvester/0.0.0-dev/linux_amd64/{binary_name}"
             )
+            target_bin = f"{local_plugin_path}/linux_amd64/{binary_name}"
             rv = run(
-                f"mkdir -p {local_plugin_path}"
-                f"&& mkdir linux_amd64"
-                f"&& docker run --pull=always -q --rm --name harv-tf-master-head"
-                f" -v ./linux_amd64:/_tf"
-                f" rancher/terraform-provider-harvester:master-head-amd64"
-                f' bash -c "cp {docker_plugin_path} /_tf/"'
-                f"&& mv linux_amd64 {local_plugin_path}",
+                f"mkdir -p {local_plugin_path}/linux_amd64"
+                " && docker run --pull=always -q --rm"
+                " rancher/terraform-provider-harvester:master-head-amd64"
+                f" cat {docker_plugin_path} > {target_bin}"
+                f" && chmod +x {target_bin}",
                 shell=True, stdout=PIPE, stderr=PIPE, cwd=self.workdir
             )
             assert not remove_ansicode(rv.stderr) and 0 == rv.returncode
