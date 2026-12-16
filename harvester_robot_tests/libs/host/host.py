@@ -90,3 +90,34 @@ class Host(Base):
 
     def remove_lh_node_disk_tag(self, node_name, disk_name, tag):
         self.host.remove_lh_node_disk_tag(node_name, disk_name, tag)
+
+    # Host removal
+    def delete_node(self, node_name):
+        return self.host.delete_node(node_name)
+
+    def node_exists(self, node_name):
+        return self.host.node_exists(node_name)
+
+    def is_node_being_deleted(self, node_name):
+        return self.host.is_node_being_deleted(node_name)
+
+    def add_node_finalizer(self, node_name, finalizer):
+        return self.host.add_node_finalizer(node_name, finalizer)
+
+    def remove_node_finalizer(self, node_name, finalizer):
+        return self.host.remove_node_finalizer(node_name, finalizer)
+
+    def list_lh_nodes(self):
+        return self.host.list_lh_nodes()
+
+    def set_lh_node_eviction_requested(self, node_name, requested):
+        return self.host.set_lh_node_eviction_requested(node_name, requested)
+
+    def count_lh_node_replicas_and_engines(self, node_name):
+        return self.host.count_lh_node_replicas_and_engines(node_name)
+
+    def create_lh_node(self, node_name):
+        return self.host.create_lh_node(node_name)
+
+    def delete_lh_node(self, node_name):
+        return self.host.delete_lh_node(node_name)

@@ -134,3 +134,66 @@ class host_keywords:
         disks = (lh_node or {}).get("spec", {}).get("disks", {})
         tags = disks.get(disk_name, {}).get("tags", [])
         return tag in tags
+
+    # Host removal and Longhorn node cleanup (harvester/harvester#12534)
+    def delete_node(self, node_name):
+        """Delete the Kubernetes node of a host, as Hosts > Delete does"""
+        logging(f'Deleting node {node_name}')
+        self.host.delete_node(node_name)
+
+    def node_exists(self, node_name):
+        return self.host.node_exists(node_name)
+
+    def is_node_being_deleted(self, node_name):
+        return self.host.is_node_being_deleted(node_name)
+
+    def add_node_finalizer(self, node_name, finalizer):
+        logging(f'Adding finalizer {finalizer} to node {node_name}')
+        self.host.add_node_finalizer(node_name, finalizer)
+
+    def remove_node_finalizer(self, node_name, finalizer):
+        logging(f'Removing finalizer {finalizer} from node {node_name}')
+        self.host.remove_node_finalizer(node_name, finalizer)
+
+    def lh_node_exists(self, node_name):
+        return self.host.get_lh_node(node_name) is not None
+
+    def list_lh_nodes(self):
+        return self.host.list_lh_nodes()
+
+    def get_lh_node_allow_scheduling(self, node_name):
+        lh_node = self.host.get_lh_node(node_name)
+        assert lh_node, f"Longhorn node {node_name} not found"
+        return lh_node.get("spec", {}).get("allowScheduling", True)
+
+    def get_lh_node_annotation(self, node_name, key):
+        """Return the annotation value, or an empty string if it is not set"""
+        lh_node = self.host.get_lh_node(node_name)
+        assert lh_node, f"Longhorn node {node_name} not found"
+        return (lh_node.get("metadata", {}).get("annotations") or {}).get(key, "")
+
+    def get_lh_node_ready_reason(self, node_name):
+        """Return the reason of the Longhorn node Ready condition when it is False"""
+        lh_node = self.host.get_lh_node(node_name)
+        assert lh_node, f"Longhorn node {node_name} not found"
+        for condition in lh_node.get("status", {}).get("conditions", []) or []:
+            if condition.get("type") == "Ready" and condition.get("status") == "False":
+                return condition.get("reason", "")
+        return ""
+
+    def set_lh_node_eviction_requested(self, node_name, requested=True):
+        logging(f'Setting evictionRequested={requested} on Longhorn node {node_name}')
+        self.host.set_lh_node_eviction_requested(node_name, requested)
+
+    def count_lh_node_replicas_and_engines(self, node_name):
+        counts = self.host.count_lh_node_replicas_and_engines(node_name)
+        logging(f'Longhorn node {node_name}: {counts}')
+        return counts
+
+    def create_lh_node(self, node_name):
+        logging(f'Creating Longhorn node {node_name}')
+        self.host.create_lh_node(node_name)
+
+    def delete_lh_node(self, node_name):
+        logging(f'Deleting Longhorn node {node_name}')
+        self.host.delete_lh_node(node_name)
