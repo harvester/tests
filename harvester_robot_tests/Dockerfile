@@ -28,6 +28,19 @@ RUN --mount=from=dir_apiclient,target=/tmp/apiclient cp -r /tmp/apiclient /
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Headless Chromium for the GUI strategy (HARVESTER_OPERATION_STRATEGY=gui).
+# `playwright install --with-deps` only supports Debian/Ubuntu, so the shared
+# libraries come from zypper: libatomic1 for Playwright's bundled Node.js driver
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN zypper in -y --no-recommends \
+        libatomic1 libX11-6 libXcomposite1 libXdamage1 libXext6 libXfixes3 libXrandr2 libxcb1 \
+        libxkbcommon0 libasound2 libatk-1_0-0 libatk-bridge-2_0-0 libatspi0 \
+        libdbus-1-3 libgbm1 libgio-2_0-0 libgobject-2_0-0 mozilla-nspr mozilla-nss \
+        fontconfig dejavu-fonts && \
+    zypper clean -a && \
+    playwright install --only-shell chromium && \
+    chmod -R a+rX /ms-playwright
+
 # Copy test framework
 COPY . .
 

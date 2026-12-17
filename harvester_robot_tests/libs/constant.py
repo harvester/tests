@@ -7,9 +7,10 @@ from enum import Enum
 
 # Operation Strategy
 class HarvesterOperationStrategy(Enum):
-    """Strategy for Harvester operations - REST API or CRD"""
+    """Strategy for Harvester operations - REST API, CRD or GUI (Playwright)"""
     REST = "rest"
     CRD = "crd"
+    GUI = "gui"
 
 
 # Harvester API Groups
@@ -38,6 +39,7 @@ VIRTUALMACHINETEMPLATEVERSION_PLURAL = "virtualmachinetemplateversions"
 VOLUME_PLURAL = "volumes"
 PERSISTENTVOLUMECLAIM_PLURAL = "persistentvolumeclaims"
 VIRTUALMACHINEBACKUP_PLURAL = "virtualmachinebackups"
+KEYPAIR_PLURAL = "keypairs"
 
 # Backup / Restore
 SETTING_BACKUP_TARGET = "backup-target"

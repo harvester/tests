@@ -57,7 +57,8 @@ Options:
     -p N               Run suites in parallel with pabot (N processes)
     -o orderfile       Pabot ordering file (implies --testlevelsplit); use with -p
                        to stage a shared setup/teardown suite around parallel ones
-    -S strategy        Operation strategy: crd (default) or rest (sets HARVESTER_OPERATION_STRATEGY)
+    -S strategy        Operation strategy: crd (default), rest or gui (user actions in the
+                       browser via Playwright) - sets HARVESTER_OPERATION_STRATEGY
     -W                 Skip virtual environment check
     -h                 Show this help
 
@@ -75,6 +76,9 @@ Examples:
     $0 -p 3 -o tests/regression/rancher/rancher-ordering.txt -f tests/regression/rancher/  # Shared setup, parallel rancher suites
     $0 -p 3 -f tests/regression/addon/lvm   # LVM suites in parallel around one shared setup and cleanup
     $0 -S rest -i volume                  # Run volume suites against the REST API
+    $0 -S gui                             # Run the UI suites (tag ui) through the Harvester UI
+    $0 -S gui -i p0                       # ...only the p0 UI tests
+    $0 -e ui                              # Backend job without the UI-capable suites
     $0 -i pr-baseline -p 8                # Run the PR baseline (image+VM+volume) in parallel
 
 Available Tags:
@@ -159,7 +163,7 @@ fi
 # Set Python path (../apiclient provides the shared harvester_api package)
 export PYTHONPATH="${PYTHONPATH}:$(pwd)/libs:$(pwd)/../apiclient"
 
-# Operation strategy (crd|rest). Read at library import time, so export before robot starts.
+# Operation strategy (crd|rest|gui). Read at library import time, so export before robot starts.
 [ -n "$STRATEGY" ] && export HARVESTER_OPERATION_STRATEGY="$STRATEGY"
 
 # Build command
@@ -181,6 +185,11 @@ ROBOT_CMD="$ROBOT_CMD --consolecolors on"
 [ -n "$INCLUDE_TAG" ] && ROBOT_CMD="$ROBOT_CMD $INCLUDE_TAG"
 [ -n "$EXCLUDE_TAG" ] && ROBOT_CMD="$ROBOT_CMD $EXCLUDE_TAG"
 [ -n "$EXCLUDE_LVM" ] && ROBOT_CMD="$ROBOT_CMD --exclude lvm"
+# gui runs only suites with a UI implementation (tag `ui`). Components without
+# a gui.py fall back to CRD, so other suites would report API runs as UI passes.
+# Combines with -i/-t/-s/-f; a selection without `ui` tests fails loudly.
+EFFECTIVE_STRATEGY=${HARVESTER_OPERATION_STRATEGY:-crd}
+[ "${EFFECTIVE_STRATEGY,,}" = "gui" ] && ROBOT_CMD="$ROBOT_CMD --exclude NOTui"
 [ -n "$VARIABLES" ] && ROBOT_CMD="$ROBOT_CMD $VARIABLES"
 
 # Add test path - if TEST_FILE is specified, use it; otherwise use tests/ directory
