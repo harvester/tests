@@ -48,10 +48,13 @@ Namespace is deleted
     [Documentation]    Delete a test namespace (idempotent)
     common_keywords.delete_namespace    ${name}
 
+Host SSH key should be valid
+    common_keywords.check_host_ssh_key
+
 Generate SSH Keypair
     [Documentation]    Generate a fresh RSA keypair. The public key can be
     ...    passed as `ssh_public_key` to `VM is created` (injected into the
-    ...    VM's cloud-init ssh_authorized_keys); the private key can then be
+    ...    VM's cloud-init ssh_authorized_keys); the private key object can be
     ...    passed as `pkey` to `Execute Command In VM`.
     ...    Returns: (public_key, private_key)
     ${public_key}    ${private_key}=    common_keywords.generate_ssh_keypair

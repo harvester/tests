@@ -18,5 +18,5 @@ class Rest(Base):
     def enable(self, setting_id):
         return super().enable(setting_id)
 
-    def update(self, setting_id, value):
-        return super().update(setting_id, value)
+    def update(self, setting_id, value, *, metadata=None):
+        return super().update(setting_id, value, metadata=metadata)

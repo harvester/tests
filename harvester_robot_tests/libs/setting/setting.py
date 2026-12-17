@@ -28,9 +28,9 @@ class Setting(Base):
             logging(e)
             return self.rest.enable(setting_id)
 
-    def update(self, setting_id, value):
+    def update(self, setting_id, value, *, metadata=None):
         try:
-            return self.crd.update(setting_id, value)
+            return self.crd.update(setting_id, value, metadata=metadata)
         except NotImplementedError as e:
             logging(e)
-            return self.rest.update(setting_id, value)
+            return self.rest.update(setting_id, value, metadata=metadata)

@@ -91,9 +91,16 @@ The test framework follows a strict 4-layer architecture:
 For specific test scenarios:
 
 - **Network Tests**: VLAN configuration with proper routing and DHCP
-- **Backup Tests**: a backup target. Suites use the cluster's existing
-  `backup-target` setting when present, otherwise configure it from
-  `BACKUP_TARGET_NFS_ENDPOINT`; they are skipped when neither is available
+- **Backup Tests**: set `BACKUP_TARGET_ENDPOINT` to configure an NFS or
+  S3-compatible backup target. S3 also needs the bucket, region, and credentials
+  described below. The legacy `BACKUP_TARGET_NFS_ENDPOINT` overrides the generic
+  endpoint when nonempty. Without either endpoint, suites reuse the cluster's
+  current target or skip when it has none. An explicit target that cannot be
+  configured fails the tests.
+  The basic backup/restore suite also requires `SSH_PRIVATE_KEY` with the RSA
+  private key for the Harvester nodes (`rancher` user), and SSH access from the
+  runner to those nodes. It generates a separate guest keypair for cloud-init.
+  The existing SSH helper enables forwarding on the nodes when needed.
 - **Node Management Tests**: Node power management scripts
 - **Rancher Integration Tests**: External Rancher cluster
 
@@ -229,16 +236,76 @@ The `.env.example` file contains all available configuration options:
 - `HARVESTER_ENDPOINT` - Harvester API endpoint
 - `HARVESTER_USERNAME` - Admin username
 - `HARVESTER_PASSWORD` - Admin password
-- `SSH_PRIVATE_KEY` - SSH private key (PEM) used to access the Harvester host
-  node, e.g. as a jump host to reach VM guests (see `Execute Command In VM`)
+- `SSH_PRIVATE_KEY` - Export the RSA private key for the Harvester jump host
+  as an environment variable. Python reads it directly to keep it out of Robot
+  logs. The generated guest private key stays in memory.
 - `VLAN_ID` - VLAN ID for network tests
 - `VLAN_NIC` - Network interface for VLAN (default: `mgmt`)
-- `BACKUP_TARGET_NFS_ENDPOINT` - NFS endpoint (`nfs://host/path`) used to
-  configure the `backup-target` setting when the cluster has none yet
+- `BACKUP_TARGET_ENDPOINT` - Target for Robot to configure: `nfs://host:/export`
+  for NFS, or `http://host:port` / `https://host` for S3-compatible storage.
+  When both endpoint variables are unset, reuse the existing target or skip.
+- `BACKUP_TARGET_NFS_ENDPOINT` - Supported legacy alias for NFS configurations.
+  A nonempty value overrides `BACKUP_TARGET_ENDPOINT` at the start of backup
+  setup, including when supplied through Robot's `-v` option. Both names use
+  the same configuration and readiness checks. Leave this alias unset or empty
+  when using the generic endpoint for S3.
+- `BACKUP_TARGET_BUCKET_NAME`, `BACKUP_TARGET_BUCKET_REGION` - Required for S3
+- `BACKUP_TARGET_ACCESS_KEY_ID`, `BACKUP_TARGET_SECRET_ACCESS_KEY` - Required to
+  configure S3. Python reads these directly from the environment, keeping them
+  out of Robot variables and keyword arguments. NFS ignores the S3 fields.
 - `LVM_ADDON_URL` - LVM addon manifest URL; unset derives the manifest
   branch from the cluster release (see `addon/lvm/README.md`)
 - `ROBOT_LOG_LEVEL` - Test log level (default: `INFO`)
 - `ROBOT_OUTPUT_DIR` - Output directory for results (default: `./results`)
+
+#### Backup target setup and cleanup
+
+Provide a reachable NFS or S3-compatible target using the `BACKUP_TARGET_*`
+variables above. You can export them locally or pass a private environment file
+through `docker-run.sh --env`. Provisioning and removing the storage server,
+its data, and credentials are the caller's responsibility. Both
+[VM backup/restore](tests/regression/backup/test_vm_backup.robot) and
+[custom backing image](tests/regression/backup/test_vm_backup_custom_backing_image.robot)
+suites call [Backup target is configured](keywords/backup.resource#L11), which
+configures the target and waits for its `configured` condition and for Harvester
+to move S3 credentials into its Longhorn secret.
+
+Both backup/restore suites carry `pr-baseline`. S3 restore of a custom backing
+image requires the Longhorn fix for
+[comma-separated `NO_PROXY` values](https://github.com/longhorn/longhorn/issues/14689).
+Run just the basic suite with the target variables above.
+
+```bash
+./run.sh -S crd -f tests/regression/backup/test_vm_backup.robot
+```
+
+The basic suite writes 16 MiB of random data to the guest boot disk, runs `sync`,
+and saves its SHA-256 before backup. Both new-VM and replacement restores must
+read back the same checksum. Before replacement, it overwrites the source file
+and confirms the checksum changed, so retaining the old disk cannot pass.
+This verifies the test file's contents, rather than every byte of every volume.
+
+Setup holds a PabotLib lock across configuration and readiness checks, so
+parallel suites share one target without repeating updates. An existing target
+with the same type, endpoint, bucket, region, and addressing style is reused.
+A different existing target fails setup: clear it explicitly before running
+against a new target, since its stripped S3 credentials cannot be restored.
+
+When [run.sh](run.sh) creates a target, it records a run ID in the Setting's
+`tests.harvesterhci.io/backup-target-owner` annotation and a private worker file.
+After all workers finish, [cleanup](tasks/backup_cleanup.robot) checks the run ID,
+target configuration and first ready generation before resetting the target and
+removing the annotation. Both writes use `resourceVersion` to guard against
+concurrent changes. Cleanup also runs after test failures and reports its own
+errors. Direct `robot` and `pabot` invocations leave targets available for reuse.
+
+To check target setup, cleanup and guest data handling locally, run these
+tests from `harvester_robot_tests/`.
+
+```bash
+./venv/bin/python -m unittest discover -s tests/unit -p 'test_backup*.py' -v
+./venv/bin/python -m unittest discover -s tests/unit -p 'test_vm_data.py' -v
+```
 
 ### Manual Configuration (Alternative)
 

@@ -15,8 +15,9 @@ Documentation    Restoring an image with a custom backingImageName from the
 ...    create (sourceType restore, the BackupBackingImage's URL), which
 ...    runs the same controller path.
 ...    Suite Setup ensures the cluster backup-target setting is configured
-...    (see test_vm_backup.robot); the suite skips without one, and on
-...    clusters whose VirtualMachineImage CRD lacks backingImageName.
+...    (see test_vm_backup.robot). BACKUP_TARGET_ENDPOINT configures NFS or S3;
+...    without it, reuse an existing target or skip if none is configured.
+...    It also skips on clusters whose image CRD lacks backingImageName.
 Test Tags        backup    image    backingimage    virtualmachines    pr-baseline
 
 Resource    ../../../keywords/variables.resource
@@ -63,13 +64,12 @@ Image Restored From Backup Target Keeps Custom Storage Class Name
     ...    Although the spec carries no backingImageName, the BackingImage and
     ...    status.storageClassName must be the custom name again, derived
     ...    from the URL's backingImage parameter.
-    ${vol_names}=    Get Backup Volume Names    ${BACKUP_NAME}
-    Set Suite Variable    @{BACKUP_VOL_NAMES}    @{vol_names}
-    ${bbi}=    Get Backup Backing Image    ${BI_NAME}
+    Given Backup volumes are recorded for cleanup    ${BACKUP_NAME}
+    ${bbi}=    And Get Backup Backing Image    ${BI_NAME}
     # The webhook refuses to delete the image while a VMBackup references its
     # StorageClass, so wait the backup out; the image is re-created under the
     # same name, so wait it out too.
-    Given VM backup is deleted    ${BACKUP_NAME}
+    And VM backup is deleted    ${BACKUP_NAME}
     And Backup should be deleted    ${BACKUP_NAME}
     And VM is deleted    ${VM_NAME}
     And Delete image by name    ${IMG_NAME}
