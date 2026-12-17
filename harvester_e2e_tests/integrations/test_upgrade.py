@@ -553,7 +553,7 @@ class TestInvalidUpgrade:
         while endtime > datetime.now():
             code, data = api_client.upgrades.get(data['metadata']['name'])
             conds = dict((c['type'], c) for c in data.get('status', {}).get('conditions', []))
-            verified = []  # TODO
+            verified = []  # placeholder: no expected failure conditions are checked yet
             if all(verified):
                 break
         else:
@@ -641,7 +641,7 @@ class TestAnyNodesUpgrade:
             code, data = api_client.addons.get(addon)
             assert 200 == code, (code, data)
 
-            if not data.get('status', {}).get('status') in logging_addon.enable_statuses:
+            if data.get('status', {}).get('status') not in logging_addon.enable_statuses:
                 code, data = api_client.addons.enable(addon)
                 assert 200 == code, (code, data)
                 assert data.get('spec', {}).get('enabled', False), (code, data)
