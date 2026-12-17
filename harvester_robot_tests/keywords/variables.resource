@@ -18,6 +18,9 @@ ${WAIT_TIMEOUT}                 %{WAIT_TIMEOUT=600}
 ${RETRY_INTERVAL}               3
 ${SLEEP_TIMEOUT}                3
 
+# Support bundle generation + download (UI), seconds
+${SUPPORT_BUNDLE_TIMEOUT}       %{SUPPORT_BUNDLE_TIMEOUT=1200}
+
 # Images
 ${OPENSUSE_IMAGE_URL}           %{OPENSUSE_IMAGE_URL=https://cdn.opensuse.org/distribution/leap/16.1/appliances/Leap-16.1-Minimal-VM.x86_64-Cloud.qcow2}
 ${OPENSUSE_SSH_USER}            opensuse

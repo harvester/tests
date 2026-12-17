@@ -2,8 +2,7 @@
 
 Layer 4: Component and its implementation. Performs the user actions and
 checks what the user sees in the Harvester dashboard (Advanced > SSH Keys)
-with Playwright; migrated from the Cypress suite harvester-ui-tests
-testcases/VM settings/ssh-keys.spec.ts. Test setup/cleanup use the API
+with Playwright. Test setup/cleanup use the API
 (see keypair.py).
 """
 from constant import DEFAULT_NAMESPACE

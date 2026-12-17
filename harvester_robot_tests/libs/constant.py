@@ -57,6 +57,16 @@ BACKINGIMAGE_PLURAL = "backingimages"
 # CRD holding the VirtualMachineImage schema (used for feature detection)
 VIRTUALMACHINEIMAGE_CRD = f"{VIRTUALMACHINEIMAGE_PLURAL}.{HARVESTER_API_GROUP}"
 
+# Host annotations behind the UI's Custom Name / Console URL fields
+HOST_CUSTOM_NAME_ANNOTATION = "harvesterhci.io/host-custom-name"
+HOST_CONSOLE_URL_ANNOTATION = "harvesterhci.io/host-console-url"
+
+# Longhorn engine versions (blockdevice spec) and their provisioner labels in the UI
+LONGHORN_PROVISIONER_LABELS = {
+    "LonghornV1": "Longhorn V1 (CSI)",
+    "LonghornV2": "Longhorn V2 (CSI)",
+}
+
 # Test Labels
 LABEL_TEST = "harvesterhci.io/test"
 LABEL_TEST_VALUE = "robot-framework"

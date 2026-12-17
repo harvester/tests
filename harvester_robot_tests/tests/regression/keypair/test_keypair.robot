@@ -1,6 +1,5 @@
 *** Settings ***
 Documentation    SSH Key (KeyPair) lifecycle: create, clone and delete.
-...    Port of harvester-ui-tests (Cypress) testcases/VM settings/ssh-keys.spec.ts.
 ...    Strategy-agnostic: `./run.sh -S gui` performs and checks the
 ...    steps in the UI (Given-setup and cleanup use the API), crd/rest use the API only.
 Test Tags        keypair    ui
@@ -24,14 +23,14 @@ ${DELETE_KEY_NAME}    ${EMPTY}
 
 
 *** Test Cases ***
-Create SSH Key
+Test Create SSH Key
     [Tags]    p0    smoke
     [Documentation]    Create an SSH key; Harvester must validate it and keep the public key
     When SSH key is created    ${KEY_NAME}    ${PUBLIC_KEY}
     Then SSH key should be validated    ${KEY_NAME}
     And SSH key public key should be    ${KEY_NAME}    ${PUBLIC_KEY}
 
-Clone SSH Key
+Test Clone SSH Key
     [Tags]    p1
     [Documentation]    Cloning an SSH key creates a new validated key with the same public key
     Given SSH key exists    ${SOURCE_KEY_NAME}    ${PUBLIC_KEY}
@@ -39,7 +38,7 @@ Clone SSH Key
     Then SSH key should be validated    ${CLONE_KEY_NAME}
     And SSH key public key should be    ${CLONE_KEY_NAME}    ${PUBLIC_KEY}
 
-Delete SSH Key
+Test Delete SSH Key
     [Tags]    p0
     [Documentation]    A deleted SSH key disappears
     Given SSH key exists    ${DELETE_KEY_NAME}    ${PUBLIC_KEY}

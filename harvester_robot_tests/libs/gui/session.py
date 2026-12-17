@@ -18,6 +18,7 @@ Configuration (environment variables, all optional):
 import os
 import re
 
+from gui.pages.login_page import LoginPage
 from utility.utility import logging
 
 _gui_session = None
@@ -75,7 +76,7 @@ class GUISession:
 
     def _new_context(self, **kwargs):
         context = self.browser.new_context(ignore_https_errors=True, viewport=VIEWPORT,
-                                           **kwargs)
+                                           accept_downloads=True, **kwargs)
         context.set_default_timeout(self.timeout_ms)
         return context
 
@@ -84,12 +85,9 @@ class GUISession:
         logging(f"Logging in to Harvester UI {self.base_url} as {username}")
         context = self._new_context()
         try:
-            page = context.new_page()
-            page.goto(f"{self.base_url}/auth/login")
-            page.get_by_test_id("local-login-username").fill(username)
-            page.get_by_test_id("local-login-password").locator("input").fill(password)
-            page.get_by_test_id("login-submit").click()
-            page.wait_for_url(re.compile(r".*/harvester/c/local/.*"), timeout=LOGIN_TIMEOUT_MS)
+            login = LoginPage(context.new_page(), self.expect, self.base_url)
+            login.goto()
+            login.login(username, password, timeout_ms=LOGIN_TIMEOUT_MS)
             self._storage_state = context.storage_state()
         except Exception as e:
             # Playwright's call log echoes fill() values; never leak the password.
@@ -98,13 +96,26 @@ class GUISession:
         finally:
             context.close()
 
+    def _open_test_context(self, logged_in):
+        self._context = self._new_context(
+            storage_state=self._storage_state if logged_in else None)
+        self._context.tracing.start(screenshots=True, snapshots=True, sources=False)
+        self._page = self._context.new_page()
+
     @property
     def page(self):
         """The current test's page; opens a fresh, logged-in context on first use"""
         if self._page is None:
-            self._context = self._new_context(storage_state=self._storage_state)
-            self._context.tracing.start(screenshots=True, snapshots=True, sources=False)
-            self._page = self._context.new_page()
+            self._open_test_context(logged_in=True)
+        return self._page
+
+    def open_logged_out_page(self):
+        """Start the current test in a fresh context without the saved login
+        (for login/logout tests). Must be the test's first browser step."""
+        if self._page is not None:
+            raise RuntimeError("open_logged_out_page() must run before any other "
+                               "browser step of the test")
+        self._open_test_context(logged_in=False)
         return self._page
 
     def url(self, path):

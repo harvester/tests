@@ -451,7 +451,7 @@ libs/gui/components/                          # Rancher widgets (Cypress utils/c
 | Shared list/create/detail page of a resource | `libs/gui/resource_page.py` |
 | Widget used on many pages (table, select, prompt, YAML editor, tabs) | `libs/gui/components/` |
 | One screen's locators and steps, when a resource outgrows `gui.py` (several screens or ~300 lines, e.g. the VM form) | `libs/gui/pages/<screen>_page.py` |
-| Screens of UI-only suites (login, navigation, settings validation) | `libs/gui/pages/`, called directly from `libs/keywords/*_keywords.py` |
+| Screens of UI-only suites (`login_page.py`, `side_nav.py`, `support_page.py`, etc) | `libs/gui/pages/`, called directly from `libs/keywords/dashboard_keywords.py` |
 | Strategy adapter of a resource (`Base` methods); page logic of simple resources | `libs/<component>/gui.py` |
 
 Rules:
@@ -460,6 +460,11 @@ Rules:
   `textbox("Name").fill(...)` needs no class.
 - Branches for differences between UI versions go in components or pages,
   never in tests.
+- One widget per module in `libs/gui/components/`, imported from its module
+  (`from gui.components.header import Header`); the package `__init__.py`
+  lists nothing, so adding a widget touches no other file.
+- Some pages show cluster state only on load (e.g. a host's Storage tab).
+  Check them with `ResourcePage.retry_with_reload()`, never with a sleep.
 
 A suite is tagged `ui` once every action and check it uses has a GUI
 implementation. Components without one fall back to CRD, so the tag is what
@@ -467,6 +472,11 @@ keeps a `gui` run from reporting CRD steps as UI passes.
 The tag is a migration-period guard: once every component has a `gui.py`,
 every suite runs under all three strategies and the tag and its filter can
 be removed.
+
+Tests without an API version (login, navigation, the support page, the
+YAML editor) are tagged `ui ui-only`. `run.sh` excludes `ui-only` from
+crd/rest runs. A test that changes shared state, like a host's custom name,
+restores it through the API in its own teardown, also when it fails.
 
 ### Running
 

@@ -188,8 +188,14 @@ ROBOT_CMD="$ROBOT_CMD --consolecolors on"
 # gui runs only suites with a UI implementation (tag `ui`). Components without
 # a gui.py fall back to CRD, so other suites would report API runs as UI passes.
 # Combines with -i/-t/-s/-f; a selection without `ui` tests fails loudly.
+# UI-only suites (tag `ui-only`: login, navigation, ...) have no API version,
+# so crd/rest runs exclude them.
 EFFECTIVE_STRATEGY=${HARVESTER_OPERATION_STRATEGY:-crd}
-[ "${EFFECTIVE_STRATEGY,,}" = "gui" ] && ROBOT_CMD="$ROBOT_CMD --exclude NOTui"
+if [ "${EFFECTIVE_STRATEGY,,}" = "gui" ]; then
+    ROBOT_CMD="$ROBOT_CMD --exclude NOTui"
+else
+    ROBOT_CMD="$ROBOT_CMD --exclude ui-only"
+fi
 [ -n "$VARIABLES" ] && ROBOT_CMD="$ROBOT_CMD $VARIABLES"
 
 # Add test path - if TEST_FILE is specified, use it; otherwise use tests/ directory
