@@ -195,3 +195,22 @@ Cordon all the standard nodes except named ${node_name}
     END
     Log    Cordoned ${cordoned}; only ${node_name} is schedulable
     RETURN    ${cordoned}
+
+Host IPv6 State Should Match Install Choice
+    [Documentation]    Per node: /oem/harvester.config, kernel sysctl (runtime and
+    ...    drop-in), management device address and NetworkManager profile agree.
+    ...    Also the post-upgrade check: IPv4-only nodes upgraded from v1.9 must end
+    ...    with kernel IPv6 disabled.
+    ${failures}=    host_keywords.get_host_ipv6_state_failures
+    Should Be Empty    ${failures}    Host IPv6 state mismatch:\n${{"\n".join($failures)}}
+
+Node Pod CIDRs Should Follow IP Family
+    [Documentation]    Dual-stack nodes get one IPv4 and one IPv6 pod CIDR, IPv4-only
+    ...    nodes just IPv4. The same applies to the node internal IP annotation.
+    ${failures}=    host_keywords.get_node_pod_cidr_failures
+    Should Be Empty    ${failures}    Node IP family mismatch:\n${{"\n".join($failures)}}
+
+All Nodes Should Share The Same IP Family Choice
+    [Documentation]    Mixed dual-stack / IPv4-only clusters are unsupported.
+    ${failures}=    host_keywords.get_ip_family_mismatch_failures
+    Should Be Empty    ${failures}    ${{"\n".join($failures)}}
