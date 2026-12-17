@@ -203,59 +203,55 @@ def _ipv6_enabled(node):
     return ipv6_enabled_from_config(text)
 
 
-def _check_node_state(node, enabled):
-    name = node.metadata.name
-    ip = management_ipv4(node)
+def _read(facts, name, section):
+    """(stdout, failures) of one section of a host script; stdout is None on failure."""
+    rc, text = facts.get(section, (1, ""))
+    if rc != 0:
+        return None, [f"{name}: command {section!r} failed (exit {rc}) {text}".strip()]
+    return text, []
+
+
+def _sysctl_failures(name, facts, want):
+    """Runtime kernel state of every IPv6 sysctl key."""
     failures = []
-    want = "0" if enabled else "1"
-
-    # all independent reads of the node in one probe
-    commands = {f"sysctl{i}": f"sysctl -n {key}" for i, key in enumerate(SYSCTL_KEYS)}
-    commands["dropin"] = f"cat {SYSCTL_DROPIN}"
-    commands["override"] = f"test -e {UPGRADE_OVERRIDE} && echo present"
-    commands["ip4"] = "ip -4 -o addr show"
-    facts = host_script(name, commands)
-
-    def read(section):
-        rc, text = facts.get(section, (1, ""))
-        if rc != 0:
-            failures.append(f"{name}: command {section!r} failed (exit {rc}) {text}".strip())
-            return None
-        return text
-
-    # runtime kernel state
     for i, key in enumerate(SYSCTL_KEYS):
-        out = read(f"sysctl{i}")
+        out, errors = _read(facts, name, f"sysctl{i}")
+        failures += errors
         if out is not None and out != want:
             failures.append(f"{name}: {key}={out!r}, want {want!r}")
+    return failures
 
-    # persisted drop-in, rewritten on every boot (also after upgrade)
-    parsed = parse_sysctl_dropin(read("dropin") or "")
+
+def _dropin_failures(name, facts, want):
+    """Persisted drop-in, rewritten on every boot (also after upgrade)."""
+    text, failures = _read(facts, name, "dropin")
+    parsed = parse_sysctl_dropin(text or "")
     for key in SYSCTL_KEYS:
         if parsed.get(key) != want:
             failures.append(f"{name}: {SYSCTL_DROPIN} {key}={parsed.get(key)!r}, want {want!r}")
+    return failures
 
-    # the upgrade override exists only for IPv4-only nodes upgraded from 1.9;
-    # it must never be left behind on a dual-stack node (exit 1 means absent)
+
+def _override_failures(name, facts, enabled):
+    """The upgrade override exists only for IPv4-only nodes upgraded from 1.9; it must
+    never be left behind on a dual-stack node (exit 1 means absent)."""
     if enabled and facts.get("override", (1, ""))[1] == "present":
-        failures.append(f"{name}: stale {UPGRADE_OVERRIDE} on dual-stack node")
+        return [f"{name}: stale {UPGRADE_OVERRIDE} on dual-stack node"]
+    return []
 
-    # management device: mgmt-br, or its VLAN device on a tagged management network
-    mgmt_dev = device_for_ipv4(read("ip4") or "", ip)
-    if not mgmt_dev:
-        failures.append(f"{name}: no interface holds the management address {ip}")
-        return failures
 
-    # device specific reads, including the NetworkManager profile of the device
+def _device_failures(name, mgmt_dev, enabled):
+    """Global IPv6 address and NetworkManager profile of the management device."""
     device = host_script(name, {
         "ip6": f"ip -6 -o addr show dev {mgmt_dev} scope global",
         "nm": ("nmcli -g ipv6.method connection show \"$(nmcli -t -f NAME,DEVICE connection "
                f"show --active | awk -F: '$2==\"{mgmt_dev}\"{{print $1; exit}}')\""),
     })
-    rc, text = device.get("ip6", (1, ""))
-    if rc != 0:
-        failures.append(f"{name}: cannot read IPv6 addresses of {mgmt_dev}: {text}")
-    else:
+    failures = []
+
+    text, errors = _read(device, name, "ip6")
+    failures += errors
+    if text is not None:
         addrs = global_ipv6_addresses(text)
         if enabled and not addrs:
             failures.append(f"{name}: no global IPv6 address on {mgmt_dev}")
@@ -267,6 +263,31 @@ def _check_node_state(node, enabled):
     if rc != 0 or method != want_method:
         failures.append(f"{name}: NM ipv6.method={method!r} (exit {rc}), want {want_method!r}")
     return failures
+
+
+def _check_node_state(node, enabled):
+    name = node.metadata.name
+    want = "0" if enabled else "1"
+
+    # all independent reads of the node in one probe
+    commands = {f"sysctl{i}": f"sysctl -n {key}" for i, key in enumerate(SYSCTL_KEYS)}
+    commands["dropin"] = f"cat {SYSCTL_DROPIN}"
+    commands["override"] = f"test -e {UPGRADE_OVERRIDE} && echo present"
+    commands["ip4"] = "ip -4 -o addr show"
+    facts = host_script(name, commands)
+
+    failures = _sysctl_failures(name, facts, want)
+    failures += _dropin_failures(name, facts, want)
+    failures += _override_failures(name, facts, enabled)
+
+    # management device: mgmt-br, or its VLAN device on a tagged management network
+    ip4, errors = _read(facts, name, "ip4")
+    failures += errors
+    ip = management_ipv4(node)
+    mgmt_dev = device_for_ipv4(ip4 or "", ip)
+    if not mgmt_dev:
+        return failures + [f"{name}: no interface holds the management address {ip}"]
+    return failures + _device_failures(name, mgmt_dev, enabled)
 
 
 def host_ipv6_state_failures():
