@@ -200,8 +200,35 @@ def unset_cpu_memory_overcommit(api_client):
 
     yield json.loads(data['value']), origin_val
 
+    code, data = api_client.settings.get('overcommit-config')
+    assert 200 == code, (code, data)
+    prev_hash = data.get(
+        'metadata', {}).get('annotations', {}).get('harvesterhci.io/hash')
+
+    spec = api_client.settings.Spec.from_dict(data)
     spec.value = origin_val
-    api_client.settings.update('overcommit-config', spec)
+    code, data = api_client.settings.update('overcommit-config', spec)
+    assert 200 == code, (code, data)
+
+    # Wait controller reconciled
+    endtime = datetime.now() + timedelta(seconds=30)
+    while endtime > datetime.now():
+        code, data = api_client.settings.get('overcommit-config')
+        if code == 200:
+            cur_hash = data.get('metadata', {}).get('annotations', {}).get('harvesterhci.io/hash')
+            conditions = data.get('status', {}).get('conditions', [])
+            configured = any(
+                c.get('type') == 'configured' and c.get('status') == 'True'
+                for c in conditions
+            )
+            if cur_hash and cur_hash != prev_hash and configured:
+                break
+        sleep(0.5)
+    else:
+        raise AssertionError(
+            f'Timeout 30s waiting for overcommit-config to reconcile\n'
+            f'Got error: {(code, data)}'
+        )
 
 
 @pytest.fixture(scope="class")
