@@ -21,5 +21,5 @@ class Base(ABC):
         raise NotImplementedError(self.unsupported_msg)
 
     @abstractmethod
-    def update(self, setting_id, value):
+    def update(self, setting_id, value, *, metadata=None):
         raise NotImplementedError(self.unsupported_msg)
