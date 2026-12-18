@@ -915,11 +915,11 @@ class TestBackendNetwork:
         code, data = api_client.vms.update(vm_name, spec)
         assert 200 == code, (f"Failed to update specific vm with spec: {code}, {data}")
 
-        code, data = api_client.vms.restart(vm_name)
-        assert 204 == code, (f"Failed to restart specific vm: {code}, {data}")
-
-        # Check VM start in running state
-        check_vm_running(api_client, vm_name, wait_timeout)
+        vm_restarted, ctx = vm_checker.wait_restarted(vm_name)
+        assert vm_restarted, (
+            f"Failed to Restart VM({vm_name}),"
+            f" timed out while executing {ctx.callee!r}"
+        )
 
         # Check until VM ip address exists
         check_vm_ip_exists(api_client, vm_name, wait_timeout)
