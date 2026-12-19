@@ -203,15 +203,15 @@ class vm_keywords:
         """Verify VM is running on expected node"""
         self.vm.verify_on_node(vm_name, expected_node)
 
-    def write_vm_data(self, vm_name, data_size_mb):
-        """Write data to VM"""
+    def write_vm_data(self, vm_name, data_size_mb, username, **kwargs):
+        """Write guest data, sync it, and return its SHA-256."""
         logging(f'Writing {data_size_mb}MB data to VM {vm_name}')
-        return self.vm.write_data(vm_name, data_size_mb)
+        return self.vm.write_data(vm_name, data_size_mb, username, **kwargs)
 
-    def get_vm_data_checksum(self, vm_name):
-        """Get checksum of data in VM"""
+    def get_vm_data_checksum(self, vm_name, username, **kwargs):
+        """Read the guest data's SHA-256."""
         logging(f'Getting data checksum for VM {vm_name}')
-        return self.vm.get_data_checksum(vm_name)
+        return self.vm.get_data_checksum(vm_name, username, **kwargs)
 
     def create_vm_snapshot(self, vm_name, snapshot_name):
         """Create a snapshot of the VM"""

@@ -8,7 +8,12 @@ Library          ../libs/keywords/lvm_driver_keywords.py
 
 *** Keywords ***
 Configure LVM Snapshot Class In CSI Driver Config
-    lvm_driver_keywords.ensure_csi_driver_config
+    ${previous}=    lvm_driver_keywords.ensure_csi_driver_config
+    RETURN    ${previous}
+
+Restore LVM CSI Driver Config
+    [Arguments]    ${previous}
+    lvm_driver_keywords.restore_csi_driver_config    ${previous}
 
 Remove LVM Snapshot Class From CSI Driver Config
     lvm_driver_keywords.remove_csi_driver_config
