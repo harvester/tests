@@ -95,3 +95,8 @@ class Network(Base):
     def delete_ip_pool(self, name):
         """Delete IP pool"""
         return self.network.delete_ip_pool(name)
+
+    # Link Monitor Operations
+    def get_link_monitor(self, name):
+        """Get a LinkMonitor"""
+        return self.network.get_link_monitor(name)

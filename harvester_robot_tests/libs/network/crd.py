@@ -414,3 +414,13 @@ class CRD(Base):
                 raise Exception(
                     f"Failed to delete IP pool: {e}"
                 )
+
+    # Link Monitor Operations
+    def get_link_monitor(self, name):
+        """Get a LinkMonitor"""
+        return get_cluster_cr(
+            group="network.harvesterhci.io",
+            version="v1beta1",
+            plural="linkmonitors",
+            name=name
+        )
