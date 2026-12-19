@@ -28,8 +28,8 @@ Volume Phase Is ${phase}
 
 Volume State Is Ready/In-use
     [Arguments]    ${vol_name}
-    ${status}=    volume_keywords.get_volume_status    ${vol_name}
-    Should Be Empty    ${status["conditions"]}
+    ${blocking}=    volume_keywords.get_volume_blocking_conditions    ${vol_name}
+    Should Be Empty    ${blocking}
 
 Wait Until Volume Is Active
     [Arguments]    ${vol_name}
