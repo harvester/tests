@@ -248,11 +248,16 @@ class vm_keywords:
     def update_vm_spec(self, vm_name, field, value, namespace=DEFAULT_NAMESPACE):
         """Update a single field in the VM spec.
 
-        Supported *field* values: ``"cpu_cores"``, ``"usbtablet"``.
+        Supported *field* values: ``"cpu_cores"``, ``"usbtablet"``,
+        ``"node_selector"``.
         Retries automatically on conflict.
         """
         logging(f'Updating VM {vm_name} spec field {field!r} to {value!r}')
         self.vm.update_spec(vm_name, field, value, namespace)
+
+    def get_vm_condition_status(self, vm_name, condition_type, namespace=DEFAULT_NAMESPACE):
+        """Return the status of a VM condition, or None when it is not set."""
+        return self.vm.get_condition_status(vm_name, condition_type, namespace)
 
     def exec_command_in_vm(
         self, vm_name, command, username, pkey=None, network="default",

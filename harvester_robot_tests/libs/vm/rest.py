@@ -560,6 +560,10 @@ class Rest(Base):
         On any failure the method logs the exception, sleeps, and retries up
         to *retry_count* times, then asserts success after the loop.
         """
+        if field == "node_selector":
+            raise NotImplementedError(
+                "node_selector is only implemented for the crd strategy")
+
         api = get_harvester_api_client()
 
         for i in range(retry_count):
@@ -583,3 +587,6 @@ class Rest(Base):
                 logging(f"Failed to update VM {vm_name} {field}: {e}")
                 time.sleep(1)
         raise AssertionError(f"Failed to update VM {namespace}/{vm_name} {field}")
+
+    def get_condition_status(self, vm_name, condition_type, namespace=DEFAULT_NAMESPACE):
+        raise NotImplementedError("get_condition_status is only implemented for the crd strategy")
