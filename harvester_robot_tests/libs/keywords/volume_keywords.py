@@ -13,6 +13,16 @@ from constant import DEFAULT_TIMEOUT_SHORT # noqa E402
 from constant import DEFAULT_VOLUME_SNAPSHOT_CLASS # noqa E402
 from constant import DEFAULT_STORAGE_CLASS # noqa E402
 
+# PVC condition types that mean a resize/modify is in flight or has failed
+BLOCKING_PVC_CONDITIONS = frozenset({
+    'Resizing',
+    'FileSystemResizePending',
+    'ControllerResizeError',
+    'NodeResizeError',
+    'ModifyingVolume',
+    'ModifyVolumeError',
+})
+
 
 class volume_keywords:
     """Layer 3: Volume keyword wrapper - creates Volume component and delegates"""
@@ -118,6 +128,22 @@ class volume_keywords:
     def get_volume_status(self, volume_name):
         """Get volume status"""
         return self.volume.get_status(volume_name)
+
+    def get_volume_blocking_conditions(self, volume_name):
+        """Return the PVC conditions that keep a volume out of Ready/In-use.
+
+        Only an in-flight or failed resize/modify counts. Informational
+        conditions (e.g. `Unused`, default-on since Kubernetes v1.37) are
+        ignored.
+        """
+        blocking = []
+        for cond in self.get_volume_status(volume_name)['conditions']:
+            # CRD backend returns typed client objects, REST returns dicts
+            cond = cond if isinstance(cond, dict) else cond.to_dict()
+            if (cond.get('type') in BLOCKING_PVC_CONDITIONS
+                    and cond.get('status') == 'True'):
+                blocking.append(cond)
+        return blocking
 
     def list_volumes(self):
         """List all volumes"""
