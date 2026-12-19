@@ -151,6 +151,10 @@ class storage_keywords:
         return disk_status
 
     def get_lh_node_disk_status_condition(self, node_name, disk_name, condition_type):
+        lh_node = self.get_lh_node(node_name)
+        # status.diskStatus can be stale; the disk must also be in the node spec
+        if disk_name not in ((lh_node or {}).get("spec", {}).get("disks", {})):
+            return None
         disk_status = self.get_lh_node_disk_status(node_name, disk_name)
         for condition in disk_status.get("conditions", []):
             if condition.get("type") == condition_type:
