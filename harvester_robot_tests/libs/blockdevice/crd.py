@@ -68,7 +68,7 @@ class CRD(Base):
             "spec": {
                 "provision": True,
                 "provisioner": {
-                    # TEMP workaround for harvester/harvester#11098 (stale provisioner); remove after fix
+                    # TEMP workaround for harvester#11098 (stale provisioner); remove after fix
                     "lvm": None,
                     "longhorn": {
                         "diskDriver": "auto",
@@ -252,7 +252,7 @@ class CRD(Base):
             "spec": {
                 "provision": True,
                 "provisioner": {
-                    # TEMP workaround for harvester/harvester#11098 (stale provisioner); remove after fix
+                    # TEMP workaround for harvester#11098 (stale provisioner); remove after fix
                     "longhorn": None,
                     "lvm": {
                         "vgName": vg_name
