@@ -92,6 +92,21 @@ Unprovision Storages
         ...    Blockdevice Is Unprovisioned    ${disk}
     END
 
+Release Storages
+    [Arguments]    ${disk_by_node}
+    [Documentation]    Unprovision disks a test may have provisioned (cleanup). A disk
+    ...    that is still being provisioned is first waited for until Longhorn
+    ...    reports it Ready: unprovisioning it earlier lost a virtio disk
+    ...    (node-disk-manager dropped the device instead of releasing it).
+    FOR    ${node}    ${disk}    IN    &{disk_by_node}
+        ${bd}=    storage_keywords.get_blockdevice    ${disk}    ${LONGHORN_NAMESPACE}
+        IF    ${bd}[spec][provision]
+            &{one}=    Create Dictionary    ${node}=${disk}
+            Run Keyword And Ignore Error    Wait Until Storages Are Provisioned    ${one}
+        END
+    END
+    Unprovision Storages    ${disk_by_node}
+
 Blockdevice Is Unprovisioned
     [Arguments]    ${name}
     ${bd}=    storage_keywords.get_blockdevice    ${name}    ${LONGHORN_NAMESPACE}

@@ -87,3 +87,41 @@ class Base(ABC):
     def remove_lh_node_disk_tag(self, node_name, disk_name, tag):
         """Remove a tag from a Longhorn node disk"""
         raise NotImplementedError(self.unsupported_msg)
+
+
+class HostSettings(ABC):
+    """Host settings with a UI implementation (Edit Config > Basics).
+    Implemented by CRD and GUI; selected by HARVESTER_OPERATION_STRATEGY."""
+
+    @abstractmethod
+    def set_custom_name_and_console_url(self, node_name, custom_name, console_url):
+        """Set the host's Custom Name and Console URL"""
+
+    @abstractmethod
+    def wait_for_custom_name(self, node_name, custom_name, timeout):
+        """Wait until the host shows `custom_name`"""
+
+    @abstractmethod
+    def get_console_url(self, node_name):
+        """The host's Console URL"""
+
+
+class HostDisks(ABC):
+    """Host disks with a UI implementation (Edit Config > Storage).
+    `engine` is the Longhorn engine version: LonghornV1 or LonghornV2."""
+
+    @abstractmethod
+    def add_disk(self, node_name, dev_path, engine):
+        """Add the unprovisioned device as a Longhorn disk"""
+
+    @abstractmethod
+    def remove_disk(self, node_name, dev_path):
+        """Remove the device from the host's Longhorn disks"""
+
+    @abstractmethod
+    def wait_for_disk_provisioned(self, node_name, dev_path, engine, timeout):
+        """Wait until the host shows the device provisioned with `engine`"""
+
+    @abstractmethod
+    def wait_for_disk_removed(self, node_name, dev_path, timeout):
+        """Wait until the host no longer has the device as a disk"""

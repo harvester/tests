@@ -39,6 +39,9 @@ ollama==0.6.3
 httpx==0.28.1
 tenacity==9.1.4
 
+# UI automation (HARVESTER_OPERATION_STRATEGY=gui); browsers: `playwright install chromium`
+playwright==1.66.0
+
 # Logging and monitoring
 coloredlogs==15.0.1
 

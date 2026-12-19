@@ -136,6 +136,42 @@ class host_keywords:
         tags = disks.get(disk_name, {}).get("tags", [])
         return tag in tags
 
+    # ---- host settings (Custom Name / Console URL) ----
+    def set_host_custom_name_and_console_url(self, node_name, custom_name, console_url):
+        logging(f'Setting custom name {custom_name} and console URL of host {node_name}')
+        return self.host.set_custom_name_and_console_url(node_name, custom_name, console_url)
+
+    def set_host_custom_name_in_yaml(self, node_name, custom_name):
+        logging(f'Setting custom name {custom_name} of host {node_name} in YAML')
+        return self.host.set_custom_name_in_yaml(node_name, custom_name)
+
+    def wait_for_host_custom_name(self, node_name, custom_name, timeout=DEFAULT_TIMEOUT_SHORT):
+        return self.host.wait_for_custom_name(node_name, custom_name, int(timeout))
+
+    def get_host_console_url(self, node_name):
+        return self.host.get_console_url(node_name)
+
+    def clear_host_custom_name_and_console_url_via_api(self, node_name):
+        """Cleanup: remove both annotations through the API"""
+        logging(f'Clearing custom name and console URL of host {node_name} via API')
+        return self.host.clear_custom_name_and_console_url(node_name)
+
+    # ---- host disks ----
+    def add_host_disk(self, node_name, dev_path, engine):
+        logging(f'Adding disk {dev_path} ({engine}) to host {node_name}')
+        return self.host.add_disk(node_name, dev_path, engine)
+
+    def remove_host_disk(self, node_name, dev_path):
+        logging(f'Removing disk {dev_path} from host {node_name}')
+        return self.host.remove_disk(node_name, dev_path)
+
+    def wait_for_host_disk_provisioned(self, node_name, dev_path, engine,
+                                       timeout=DEFAULT_TIMEOUT_SHORT):
+        return self.host.wait_for_disk_provisioned(node_name, dev_path, engine, int(timeout))
+
+    def wait_for_host_disk_removed(self, node_name, dev_path, timeout=DEFAULT_TIMEOUT_SHORT):
+        return self.host.wait_for_disk_removed(node_name, dev_path, int(timeout))
+
     def get_host_ipv6_state_failures(self):
         """Mismatches between install.ipfamilies and the IPv6 state of every host"""
         logging('Checking host IPv6 state against install.ipfamilies')

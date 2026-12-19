@@ -5,6 +5,8 @@ from constant import HarvesterOperationStrategy
 from host.rest import Rest
 from host.crd import CRD
 from host.base import Base
+from host.gui import GUI
+from utility.utility import get_operation_strategy
 
 
 class Host(Base):
@@ -16,6 +18,45 @@ class Host(Base):
             self.host = CRD()
         else:
             self.host = Rest()
+        # Host settings and disks have a UI implementation and follow the
+        # selected strategy; all other host operations stay on self.host (CRD).
+        self.api_settings = CRD()
+        self.settings = (GUI() if get_operation_strategy() == HarvesterOperationStrategy.GUI
+                         else self.api_settings)
+        self.disks = self.settings
+
+    # ---- host settings: user actions and checks (selected strategy) ----
+    def set_custom_name_and_console_url(self, node_name, custom_name, console_url):
+        return self.settings.set_custom_name_and_console_url(node_name, custom_name, console_url)
+
+    def set_custom_name_in_yaml(self, node_name, custom_name):
+        if not isinstance(self.settings, GUI):
+            raise RuntimeError("Editing the host YAML is UI-only; "
+                               "run with HARVESTER_OPERATION_STRATEGY=gui")
+        return self.settings.set_custom_name_in_yaml(node_name, custom_name)
+
+    def wait_for_custom_name(self, node_name, custom_name, timeout):
+        return self.settings.wait_for_custom_name(node_name, custom_name, timeout)
+
+    def get_console_url(self, node_name):
+        return self.settings.get_console_url(node_name)
+
+    # ---- host disks: user actions and checks (selected strategy) ----
+    def add_disk(self, node_name, dev_path, engine):
+        return self.disks.add_disk(node_name, dev_path, engine)
+
+    def remove_disk(self, node_name, dev_path):
+        return self.disks.remove_disk(node_name, dev_path)
+
+    def wait_for_disk_provisioned(self, node_name, dev_path, engine, timeout):
+        return self.disks.wait_for_disk_provisioned(node_name, dev_path, engine, timeout)
+
+    def wait_for_disk_removed(self, node_name, dev_path, timeout):
+        return self.disks.wait_for_disk_removed(node_name, dev_path, timeout)
+
+    # ---- host settings: cleanup (always API) ----
+    def clear_custom_name_and_console_url(self, node_name):
+        return self.api_settings.clear_custom_name_and_console_url(node_name)
 
     def list_nodes(self):
         return self.host.list_nodes()
