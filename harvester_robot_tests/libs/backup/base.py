@@ -5,7 +5,9 @@ Layer 4: Component and its implementation
 
 from abc import ABC, abstractmethod
 
-from constant import DEFAULT_NAMESPACE, DEFAULT_TIMEOUT_LONG, DEFAULT_TIMEOUT_SHORT
+from constant import (
+    BACKUP_TYPE_BACKUP, DEFAULT_NAMESPACE, DEFAULT_TIMEOUT_LONG, DEFAULT_TIMEOUT_SHORT,
+)
 
 
 class Base(ABC):
@@ -15,7 +17,8 @@ class Base(ABC):
         self.unsupported_msg = f"Unsupported by {self.__class__.__name__}, falling back."
 
     @abstractmethod
-    def create(self, vm_name, backup_name, namespace=DEFAULT_NAMESPACE):
+    def create(self, vm_name, backup_name, namespace=DEFAULT_NAMESPACE,
+               backup_type=BACKUP_TYPE_BACKUP):
         raise NotImplementedError(self.unsupported_msg)
 
     @abstractmethod

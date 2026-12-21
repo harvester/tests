@@ -5,7 +5,7 @@ Layer 4: Component and its implementation
 import os
 
 from constant import (
-    HarvesterOperationStrategy,
+    HarvesterOperationStrategy, BACKUP_TYPE_BACKUP,
     DEFAULT_NAMESPACE, DEFAULT_TIMEOUT_LONG, DEFAULT_TIMEOUT_SHORT,
 )
 from backup.base import Base
@@ -23,8 +23,9 @@ class Backup(Base):
         else:
             self.backup = CRD()
 
-    def create(self, vm_name, backup_name, namespace=DEFAULT_NAMESPACE):
-        return self.backup.create(vm_name, backup_name, namespace)
+    def create(self, vm_name, backup_name, namespace=DEFAULT_NAMESPACE,
+               backup_type=BACKUP_TYPE_BACKUP):
+        return self.backup.create(vm_name, backup_name, namespace, backup_type)
 
     def get(self, backup_name, namespace=DEFAULT_NAMESPACE):
         return self.backup.get(backup_name, namespace)

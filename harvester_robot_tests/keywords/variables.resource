@@ -52,10 +52,14 @@ ${LABEL_TEST}                   test-harvester
 # suite setup to teardown, so that parallel suites never pick the same free disk.
 ${LHV2_DISK_LOCK}               lhv2-disks
 
-# Backup
-# NFS endpoint (nfs://host/path) used to configure the backup-target setting
-# when the cluster does not have one yet; backup suites skip if both are absent.
-${BACKUP_TARGET_NFS_ENDPOINT}    %{BACKUP_TARGET_NFS_ENDPOINT=}
+# Backup: nfs:// configures NFS; http(s):// configures an S3-compatible service.
+# A nonempty legacy NFS endpoint overrides BACKUP_TARGET_ENDPOINT during setup.
+# When both are unset, reuse the current target or skip if it has none.
+${BACKUP_TARGET_ENDPOINT}         %{BACKUP_TARGET_ENDPOINT=}
+${BACKUP_TARGET_NFS_ENDPOINT}     %{BACKUP_TARGET_NFS_ENDPOINT=}
+${BACKUP_TARGET_BUCKET_NAME}      %{BACKUP_TARGET_BUCKET_NAME=}
+${BACKUP_TARGET_BUCKET_REGION}    %{BACKUP_TARGET_BUCKET_REGION=}
+# S3 keys are read directly from the environment by Python to avoid Robot logs.
 
 # LVM Addon manifest. Leave empty to derive the branch from the cluster
 # release (v<major>.<minor>; dev builds use harvester master).

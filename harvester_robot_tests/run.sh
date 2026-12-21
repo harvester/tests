@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 # Harvester Robot Framework Test Runner
 # Usage: ./run.sh [options]
@@ -113,6 +114,16 @@ fi
 INCLUDE_TAG_LOWER=${INCLUDE_TAG_VALUE,,}
 STRATEGY_LOWER=${STRATEGY,,}
 
+# This suite configures an enabled S3 target and owns optional LVM storage.
+# CI runs it separately after pr-baseline; broad regression runs must not
+# schedule it alongside other suites that mutate those cluster-wide settings.
+EXCLUDE_THIRD_PARTY=true
+if [[ "$TEST_FILE" == *"test_vm_backup_third_party.robot"* ]] ||
+   [[ "$INCLUDE_TAG_LOWER" == *"third-party-backup"* ]] ||
+   [[ "$INCLUDE_TAG_LOWER" == restic || "$INCLUDE_TAG_LOWER" == kopia ]]; then
+    EXCLUDE_THIRD_PARTY=""
+fi
+
 if [[ "$TEST_FILE" == *"addon/lvm"* ]] || [[ "$INCLUDE_TAG_LOWER" == *"lvm"* ]]; then
     LVM_REQUESTED=true
 fi
@@ -181,6 +192,7 @@ ROBOT_CMD="$ROBOT_CMD --consolecolors on"
 [ -n "$INCLUDE_TAG" ] && ROBOT_CMD="$ROBOT_CMD $INCLUDE_TAG"
 [ -n "$EXCLUDE_TAG" ] && ROBOT_CMD="$ROBOT_CMD $EXCLUDE_TAG"
 [ -n "$EXCLUDE_LVM" ] && ROBOT_CMD="$ROBOT_CMD --exclude lvm"
+[ -n "$EXCLUDE_THIRD_PARTY" ] && ROBOT_CMD="$ROBOT_CMD --exclude third-party-backup"
 [ -n "$VARIABLES" ] && ROBOT_CMD="$ROBOT_CMD $VARIABLES"
 
 # Add test path - if TEST_FILE is specified, use it; otherwise use tests/ directory
@@ -201,8 +213,24 @@ echo
 
 # Run tests
 echo -e "${GREEN}Running tests...${NC}"
-eval $ROBOT_CMD
-EXIT_CODE=$?
+# All pabot workers share this private ownership file. Cleanup runs in a new
+# Robot process after every suite has finished, never in an individual teardown.
+BACKUP_TARGET_STATE_FILE=$(mktemp)
+export BACKUP_TARGET_STATE_FILE
+cleanup_target() {
+    local rc=$1
+    trap - EXIT
+    if [ -s "$BACKUP_TARGET_STATE_FILE" ]; then
+        robot --outputdir "$OUTPUT_DIR/backup-cleanup" --log NONE --report NONE \
+            "$script_dir/tasks/backup_cleanup.robot" || { [ "$rc" -ne 0 ] || rc=1; }
+    fi
+    rm -f "$BACKUP_TARGET_STATE_FILE"
+    return "$rc"
+}
+trap 'cleanup_target "$?"' EXIT
+EXIT_CODE=0
+eval "$ROBOT_CMD" || EXIT_CODE=$?
+cleanup_target "$EXIT_CODE" || EXIT_CODE=$?
 
 # Print results
 echo

@@ -2,6 +2,8 @@ from tempfile import NamedTemporaryFile
 from unittest import TestCase, mock
 from json.decoder import JSONDecodeError
 
+from pkg_resources import parse_version
+
 from harvester_api.api import HarvesterAPI
 from harvester_api.managers import (
     DEFAULT_NAMESPACE, HostManager, ImageManager,
@@ -123,6 +125,7 @@ class TestBaseManager(BaseTestCase):
         self.assertEqual(B0.for_version('1.1.3'), B113)
         self.assertEqual(B0.for_version('1.3.0'), B130)
         self.assertEqual(B0.for_version('1.1.4'), B114)
+        self.assertEqual(B0.for_version(parse_version('1.8.3+e7275282')), B130)
 
 
 class TestHostManager(BaseTestCase):

@@ -38,6 +38,14 @@ VM is deleted
     [Documentation]    Delete a VM
     vm_keywords.delete vm    ${vm_name}
 
+VM Is Deleted Keeping Volumes
+    [Arguments]    ${vm_name}
+    [Documentation]    Delete only the VM and wait until it is gone, retaining its PVCs.
+    ${result}=    vm_keywords.try_delete_vm    ${vm_name}
+    Should Be True    ${result}[success] or ${result}[code] == 404
+    ...    msg=Failed to delete VM ${vm_name}: ${result}[message]
+    VM should be deleted    ${vm_name}
+
 Stopped VM is created
     [Arguments]    ${vm_name}    ${image_id}    ${cpu}=2    ${memory}=4Gi
     [Documentation]    Create a VM that does not boot (runStrategy=Halted)
@@ -260,16 +268,31 @@ VM Annotation Is Not Present
     ...    msg=VM ${vm_name} should not carry annotation ${key}
 
 Data is written to VM
-    [Arguments]    ${vm_name}    ${data_size_mb}=100
-    [Documentation]    Write data to VM and return checksum
-    ${checksum}=    vm_keywords.write vm data    ${vm_name}    ${data_size_mb}
+    [Arguments]    ${vm_name}    ${data_size_mb}=100    ${username}=${OPENSUSE_SSH_USER}    ${pkey}=${None}
+    [Documentation]    Write random guest data, sync it to disk, and return SHA-256.
+    VM guest should be ready    ${vm_name}    ${username}    pkey=${pkey}
+    ${checksum}=    vm_keywords.write vm data    ${vm_name}    ${data_size_mb}    ${username}
+    ...    pkey=${pkey}
     RETURN    ${checksum}
 
 Get VM data checksum
-    [Arguments]    ${vm_name}
-    [Documentation]    Get checksum of data in VM
-    ${checksum}=    vm_keywords.get vm data checksum    ${vm_name}
+    [Arguments]    ${vm_name}    ${username}=${OPENSUSE_SSH_USER}    ${pkey}=${None}
+    [Documentation]    Read SHA-256 from the guest file, including after a restore.
+    VM guest should be ready    ${vm_name}    ${username}    pkey=${pkey}
+    ${checksum}=    vm_keywords.get vm data checksum    ${vm_name}    ${username}    pkey=${pkey}
     RETURN    ${checksum}
+
+VM data should match
+    [Arguments]    ${vm_name}    ${expected}    ${username}=${OPENSUSE_SSH_USER}    ${pkey}=${None}
+    ${actual}=    Get VM data checksum    ${vm_name}    ${username}    pkey=${pkey}
+    Should Be Equal    ${actual}    ${expected}
+    ...    msg=Restored data in ${vm_name} differs from the backup
+
+VM guest should be ready
+    [Arguments]    ${vm_name}    ${username}    ${pkey}=${None}
+    VM should be running    ${vm_name}
+    VM should have IP addresses    ${vm_name}
+    VM cloud-init should be done    ${vm_name}    ${username}    pkey=${pkey}
 
 Update Volume Size to ${new_size}Gi From VM
     [Arguments]    ${vm_name}    ${disk_name}
@@ -381,9 +404,7 @@ VM Should Boot And Write To Disk
     [Arguments]    ${vm_name}    ${username}    ${pkey}=${None}
     [Documentation]    Wait for the guest to boot, then write and read back data
     ...    with O_DIRECT so the I/O goes through the configured disk path.
-    VM should be running    ${vm_name}
-    VM should have IP addresses    ${vm_name}
-    VM cloud-init should be done    ${vm_name}    ${username}    pkey=${pkey}
+    VM guest should be ready    ${vm_name}    ${username}    pkey=${pkey}
     ${output}=    Execute Command In VM    ${vm_name}
     ...    sudo dd if=/dev/urandom of=/var/tmp/perf-check bs=1M count=16 oflag=direct status=none && sudo sha256sum /var/tmp/perf-check | cut -c1-8
     ...    ${username}    pkey=${pkey}
