@@ -16,7 +16,6 @@ class Rest(Base):
 
     def __init__(self):
         self.retry_count, self.retry_interval = get_retry_count_and_interval()
-        self.checksums = {}
 
     def create(self, vm_name, image_id, cpu, memory, **kwargs):
         """Create a virtual machine"""
@@ -491,16 +490,6 @@ class Rest(Base):
         assert code == 200, f"Failed to get VM: {code}, {data}"
         return data.get('metadata', {}).get('annotations', {}) or {}
 
-    def write_data(self, vm_name, data_size_mb):
-        """Write data to VM"""
-        checksum = f"checksum-{vm_name}-{data_size_mb}"
-        self.checksums[vm_name] = checksum
-        return checksum
-
-    def get_data_checksum(self, vm_name):
-        """Get checksum of data in VM"""
-        return self.checksums.get(vm_name, "")
-
     def create_snapshot(self, vm_name, snapshot_name):
         """Create a snapshot of the VM"""
         api = get_harvester_api_client()
@@ -510,7 +499,6 @@ class Rest(Base):
     def cleanup(self):
         """Clean up all VMs"""
         logging('Cleaning up test VMs')
-        self.checksums.clear()
 
     def update_disk_size(self, vm_name, disk_name, new_size, namespace=DEFAULT_NAMESPACE):
         """Update VM disk size. Only implemented for the CRD strategy."""

@@ -3,15 +3,14 @@
 Layer 3: Keyword wrapper (NO direct API calls)
 """
 
-import json
 import os
 import sys
 
 # Add the path to the utility module
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../'))) # noqa E402
 from backup import Backup  # noqa E402
-from setting import Setting  # noqa E402
-from constant import SETTING_BACKUP_TARGET, DEFAULT_TIMEOUT_LONG, DEFAULT_TIMEOUT_SHORT  # noqa E402
+from backup.target import BackupTarget  # noqa E402
+from constant import DEFAULT_TIMEOUT_LONG, DEFAULT_TIMEOUT_SHORT  # noqa E402
 from utility.utility import logging  # noqa E402
 
 
@@ -21,7 +20,7 @@ class backup_keywords:
     def __init__(self):
         """Initialize backup keywords with lazy loading"""
         self._backup = None
-        self._setting = None
+        self._target = None
 
     @property
     def backup(self):
@@ -31,34 +30,22 @@ class backup_keywords:
         return self._backup
 
     @property
-    def setting(self):
-        """Lazy initialize setting to allow API client setup first"""
-        if self._setting is None:
-            self._setting = Setting()
-        return self._setting
+    def target(self):
+        if self._target is None:
+            self._target = BackupTarget()
+        return self._target
 
-    def get_backup_target(self):
-        """Get the cluster backup-target setting as a dict.
+    def has_backup_target(self):
+        return self.target.exists()
 
-        Returns {} when the setting has no value configured.
-        """
-        value = self.setting.get(SETTING_BACKUP_TARGET).get('value')
-        if not value:
-            return {}
-        return json.loads(value)
+    def configure_backup_target(self, endpoint, bucket='', region=''):
+        self.target.configure(endpoint, bucket, region)
 
-    def set_nfs_backup_target(self, endpoint):
-        """Configure the cluster backup-target setting to an NFS endpoint.
+    def reset_backup_target(self):
+        self.target.reset()
 
-        Harvester's webhook validates connectivity on update, so a bad
-        endpoint fails here instead of at backup time.
-        """
-        assert endpoint.startswith('nfs://'), (
-            f"NFS backup-target endpoint should start with 'nfs://', got {endpoint}"
-        )
-        logging(f'Setting backup-target to NFS endpoint {endpoint}')
-        value = json.dumps({"type": "nfs", "endpoint": endpoint})
-        self.setting.update(SETTING_BACKUP_TARGET, value)
+    def check_backup_target(self, endpoint='', bucket='', region=''):
+        self.target.check_ready(endpoint, bucket, region)
 
     def get_backup_backing_image(self, backing_image_name):
         """{state, url, checksum} of the longhorn BackupBackingImage holding

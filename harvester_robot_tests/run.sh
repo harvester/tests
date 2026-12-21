@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 # Harvester Robot Framework Test Runner
 # Usage: ./run.sh [options]
@@ -201,8 +202,24 @@ echo
 
 # Run tests
 echo -e "${GREEN}Running tests...${NC}"
-eval $ROBOT_CMD
-EXIT_CODE=$?
+# All pabot workers share this private ownership file. Cleanup runs in a new
+# Robot process after every suite has finished, never in an individual teardown.
+BACKUP_TARGET_STATE_FILE=$(mktemp)
+export BACKUP_TARGET_STATE_FILE
+cleanup_target() {
+    local rc=$1
+    trap - EXIT
+    if [ -s "$BACKUP_TARGET_STATE_FILE" ]; then
+        robot --outputdir "$OUTPUT_DIR/backup-cleanup" --log NONE --report NONE \
+            "$script_dir/tasks/backup_cleanup.robot" || { [ "$rc" -ne 0 ] || rc=1; }
+    fi
+    rm -f "$BACKUP_TARGET_STATE_FILE"
+    return "$rc"
+}
+trap 'cleanup_target "$?"' EXIT
+EXIT_CODE=0
+eval "$ROBOT_CMD" || EXIT_CODE=$?
+cleanup_target "$EXIT_CODE" || EXIT_CODE=$?
 
 # Print results
 echo

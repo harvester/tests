@@ -58,12 +58,12 @@ class CRD(Base):
         except ApiException as e:
             raise Exception(f"Failed to enable setting {setting_id}: {e}")
 
-    def update(self, setting_id, value):
+    def update(self, setting_id, value, *, metadata=None):
         """Update a setting's value by id"""
         try:
-            patch_body = {
-                "value": value
-            }
+            patch_body = {"value": value}
+            if metadata:
+                patch_body["metadata"] = metadata
             setting = patch_cluster_cr(
                 **self.common_parameters,
                 name=setting_id,

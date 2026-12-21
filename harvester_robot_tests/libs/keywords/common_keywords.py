@@ -12,7 +12,7 @@ from utility.utility import generate_name_with_suffix  # noqa E402
 from utility.utility import init_harvester_api_client  # noqa E402
 from utility.utility import init_k8s_api_client  # noqa E402
 from utility.utility import logging  # noqa E402
-from utility.ssh import generate_ssh_keypair  # noqa E402
+from utility.ssh import generate_ssh_keypair, load_host_key  # noqa E402
 from constant import LONGHORN_NAMESPACE, LABEL_TEST, LABEL_TEST_VALUE  # noqa E402
 
 
@@ -78,6 +78,10 @@ class common_keywords:
         except ApiException as e:
             if e.status != 404:
                 raise
+
+    def check_host_ssh_key(self):
+        """Validate the jump host key without returning it to Robot."""
+        load_host_key()
 
     def generate_ssh_keypair(self):
         """Generate a fresh RSA keypair for injecting into a VM's cloud-init

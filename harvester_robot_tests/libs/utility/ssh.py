@@ -3,13 +3,11 @@
 SSH access to a VM's guest OS, using the Harvester host node that currently
 runs the VM as a jump host.
 
-The only function users of this module need is `exec_command_in_vm`. How to
-find the node running the VM, and how to use that node as a jump host, are
-internal implementation details (prefixed with `_`).
+Guest keys stay in memory. Only the public key needs serialization for cloud-init.
 """
 import os
 from io import StringIO
-from time import sleep
+from time import monotonic, sleep
 from datetime import datetime, timedelta
 
 from kubernetes import client
@@ -34,23 +32,18 @@ def generate_ssh_keypair():
     ssh_authorized_keys (public) and use for guest SSH login (private).
 
     Returns:
-        (public_key_openssh, private_key_pem): str, str
+        (public_key_openssh, private_key): str, RSAPrivateKey
     """
     private_key = rsa.generate_private_key(
         public_exponent=65537, key_size=4096, backend=default_backend()
     )
-    private_key_pem = private_key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.OpenSSH,
-        serialization.NoEncryption()
-    )
     public_key_ssh = private_key.public_key().public_bytes(
         serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH
     )
-    return public_key_ssh.decode('utf-8'), private_key_pem.decode('utf-8')
+    return public_key_ssh.decode('utf-8'), private_key
 
 
-def _get_host_private_key():
+def load_host_key():
     """Load the private key used to SSH into the Harvester host node
     (jump host), from the SSH_PRIVATE_KEY environment variable.
     """
@@ -63,38 +56,39 @@ def _get_host_private_key():
     return RSAKey.from_private_key(StringIO(raw_key))
 
 
-def _get_vm_node_and_ip(vm_name, network="default", namespace=DEFAULT_NAMESPACE):
-    """Return (node_name, vm_ip) for the node currently running the VM and
-    the VM's own IP address on `network`.
-    """
+def _get_vm_node_and_ip(
+    vm_name, network="default", namespace=DEFAULT_NAMESPACE, timeout=DEFAULT_TIMEOUT
+):
+    """Wait for the VM's node and IP on `network`, returning both when available."""
     obj_api = client.CustomObjectsApi()
-    vmi = obj_api.get_namespaced_custom_object(
-        group=KUBEVIRT_API_GROUP,
-        version=KUBEVIRT_API_VERSION,
-        namespace=namespace,
-        plural=VIRTUALMACHINEINSTANCE_PLURAL,
-        name=vm_name
-    )
-
-    node_name = vmi.get('status', {}).get('nodeName')
-    # status.interfaces can be explicitly null (not just missing) before
-    # the VM's networking is fully up, and dict.get(key, default) only
-    # applies the default when the key is absent -- not when its value is
-    # None -- so `or []` is needed to avoid a TypeError iterating over
-    # None (instead of the intended AssertionError below).
-    interfaces = vmi.get('status', {}).get('interfaces') or []
-    vm_ip = next(
-        (iface.get('ipAddress') for iface in interfaces if iface.get('name') == network),
-        None
-    )
-
-    if not node_name or not vm_ip:
-        raise AssertionError(
-            f"VM {namespace}/{vm_name} does not have a node/IP yet "
-            f"(node={node_name}, ip={vm_ip})"
+    deadline = monotonic() + timeout
+    while True:
+        vmi = obj_api.get_namespaced_custom_object(
+            group=KUBEVIRT_API_GROUP,
+            version=KUBEVIRT_API_VERSION,
+            namespace=namespace,
+            plural=VIRTUALMACHINEINSTANCE_PLURAL,
+            name=vm_name
         )
+        status = vmi.get('status') or {}
+        node_name = status.get('nodeName')
+        interfaces = status.get('interfaces') or []
+        vm_ip = next(
+            (iface.get('ipAddress') for iface in interfaces if iface.get('name') == network),
+            None
+        )
+        if node_name and vm_ip:
+            return node_name, vm_ip
 
-    return node_name, vm_ip
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise AssertionError(
+                f"VM {namespace}/{vm_name} did not get a node/IP on network {network} "
+                f"within {timeout}s (node={node_name}, ip={vm_ip})"
+            )
+        logging(f"Waiting for VM {namespace}/{vm_name} node/IP on network {network} "
+                f"(node={node_name}, ip={vm_ip})")
+        sleep(min(3, remaining))
 
 
 def _get_node_internal_ip(node_name):
@@ -113,7 +107,7 @@ def _open_jumphost_connection(host_ip):
     """SSH into the Harvester host node, to be used as a jump host."""
     host_client = SSHClient()
     host_client.set_missing_host_key_policy(MissingHostKeyPolicy())
-    host_client.connect(host_ip, username=HOST_SSH_USER, pkey=_get_host_private_key())
+    host_client.connect(host_ip, username=HOST_SSH_USER, pkey=load_host_key())
     return host_client
 
 
@@ -252,7 +246,10 @@ def _connect_to_vm_via_jumphost(
     host_client, vm_ip, username, pkey=None, timeout=DEFAULT_TIMEOUT
 ):
     """Open an SSH connection to the VM guest, tunneled through `host_client`."""
-    vm_pkey = RSAKey.from_private_key(StringIO(pkey)) if pkey else None
+    if isinstance(pkey, rsa.RSAPrivateKey):
+        vm_pkey = RSAKey(key=pkey)
+    else:
+        vm_pkey = RSAKey.from_private_key(StringIO(pkey)) if pkey else None
 
     vm_client = SSHClient()
     vm_client.set_missing_host_key_policy(MissingHostKeyPolicy())
@@ -287,12 +284,12 @@ def _connect_to_vm_via_jumphost(
 
 def exec_command_in_vm(
     vm_name, command, username, pkey=None, network="default",
-    namespace=DEFAULT_NAMESPACE, timeout=DEFAULT_TIMEOUT
+    namespace=DEFAULT_NAMESPACE, timeout=DEFAULT_TIMEOUT, check=False
 ):
     """Execute `command` inside a VM's guest OS over SSH.
 
     Internally this:
-      1. Finds which Harvester host node currently runs the VM.
+      1. Waits for the VM's host node and IP address to appear in VMI status.
       2. SSHes into that host node (jump host) using SSH_PRIVATE_KEY.
       3. Ensures TCP forwarding is allowed on the host's sshd (disabled by
          default), so it can be used as a jump host. This is left enabled
@@ -312,15 +309,17 @@ def exec_command_in_vm(
         vm_name: name of the VM
         command: shell command to run inside the VM guest
         username: SSH username for the VM guest OS (e.g. 'ubuntu', 'opensuse')
-        pkey: SSH private key (PEM string) for the VM guest OS
+        pkey: guest RSA private key object or PEM string
         network: VM network interface name to read the IP address from
         namespace: k8s namespace of the VM
         timeout: seconds to wait for the VM to become reachable through the jump host
+        check: raise an error if the guest command exits unsuccessfully
 
     Returns:
         output: str, combined stdout and stderr (stdout followed by stderr)
     """
-    node_name, vm_ip = _get_vm_node_and_ip(vm_name, network, namespace)
+    deadline = monotonic() + timeout
+    node_name, vm_ip = _get_vm_node_and_ip(vm_name, network, namespace, timeout)
     host_ip = _get_node_internal_ip(node_name)
 
     logging(f"Executing command in VM {vm_name} ({vm_ip}) via host {node_name} ({host_ip})")
@@ -340,11 +339,18 @@ def exec_command_in_vm(
             host_client = _open_jumphost_connection(host_ip)
 
         vm_client = _connect_to_vm_via_jumphost(
-            host_client, vm_ip, username, pkey, timeout
+            host_client, vm_ip, username, pkey, max(0, deadline - monotonic())
         )
         try:
             _, out, err = vm_client.exec_command(command)
-            return out.read().decode() + err.read().decode()
+            output = out.read().decode() + err.read().decode()
+            if check:
+                exit_code = out.channel.recv_exit_status()
+                if exit_code != 0:
+                    raise AssertionError(
+                        f"Command in VM {vm_name} failed (exit {exit_code}): {output}"
+                    )
+            return output
         finally:
             vm_client.close()
     finally:
