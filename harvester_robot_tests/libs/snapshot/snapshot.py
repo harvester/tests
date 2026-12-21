@@ -20,10 +20,10 @@ class Snapshot(Base):
         except ValueError:
             self._strategy = HarvesterOperationStrategy.CRD
 
-        if self._strategy == HarvesterOperationStrategy.CRD:
-            self.snapshot = CRD()
-        else:
+        if self._strategy == HarvesterOperationStrategy.REST:
             self.snapshot = Rest()
+        else:
+            self.snapshot = CRD()
 
     def create(self, vm_name, snapshot_name, **kwargs):
         return self.snapshot.create(vm_name, snapshot_name, **kwargs)

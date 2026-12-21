@@ -11,6 +11,7 @@ This repository contains the Harvester end-to-end tests implemented using Robot 
 - [Kubernetes Configuration (CRD Setup)](#kubernetes-configuration-crd-setup)
 - [Configuration](#configuration)
 - [Running Tests](#running-tests)
+- [UI Tests (GUI Strategy)](#ui-tests-gui-strategy)
 - [Writing New Tests](#writing-new-tests)
 - [Directory Structure](#directory-structure)
 - [Troubleshooting](#troubleshooting)
@@ -30,7 +31,7 @@ The Harvester Robot Framework test suite provides comprehensive end-to-end testi
 
 ### Implementation Strategies
 
-This test framework supports **two implementation strategies**:
+This test framework supports **three implementation strategies**:
 
 1. **CRD (Kubernetes Custom Resources)** - Default ✅
    - Uses Kubernetes APIs directly
@@ -41,6 +42,33 @@ This test framework supports **two implementation strategies**:
    - Uses Harvester REST API endpoints
    - Suitable for remote testing
    - Set `HARVESTER_OPERATION_STRATEGY=rest` to use
+
+3. **GUI (Harvester UI through Playwright)** - UI tests
+   - Performs and verifies the step under test in the Harvester dashboard (headless browser)
+   - Test setup and cleanup still use the CRD/REST clients
+   - Set `HARVESTER_OPERATION_STRATEGY=gui` to use. See [UI Tests (GUI Strategy)](#ui-tests-gui-strategy)
+
+### Which implementation runs
+
+Each component in `libs/<component>/<component>.py` selects its
+implementation once, from `HARVESTER_OPERATION_STRATEGY`:
+
+| Strategy | User actions and checks (When/Then) | Setup and cleanup (Given) |
+|---|---|---|
+| `crd` (default) | CRD | CRD |
+| `rest` | REST | REST |
+| `gui` | UI, for components with a `gui.py`; CRD otherwise | CRD |
+
+REST is used only when `rest` is selected. A selector must test for REST
+explicitly (`if strategy == REST: Rest() else: CRD()`), so that `gui` and
+any future strategy get CRD for API work.
+
+Deliberate exceptions, where one operation always uses a fixed path:
+- `host` always uses CRD.
+- `image` file upload, `vm` actions and `rancher` chart installs always use
+  REST: only the Harvester API offers them.
+- `setting`, `blockdevice` and `storageclass` use CRD and fall back to REST
+  only for methods the CRD implementation doesn't support. None exist today.
 
 ## Architecture
 
@@ -387,6 +415,131 @@ robot --variable WAIT_TIMEOUT:1200 tests/
 robot --outputdir results/ tests/
 ```
 
+## UI Tests (GUI Strategy)
+
+UI tests replace the Cypress suite
+([harvester-ui-tests](https://github.com/harvester/harvester-ui-tests)). They
+run the same `.robot` suites and keywords as the API tests, so only Layer 4
+changes. A component gets a `gui.py` next to `crd.py`/`rest.py`, and
+`HARVESTER_OPERATION_STRATEGY=gui` runs the steps under test in the browser:
+- When-steps, the user actions (e.g. `SSH key is cloned`)
+- Then-steps, the checks of what the user sees (e.g. `SSH key should be validated`)
+
+Only preconditions and cleanup stay on the API:
+- Given-steps / setup (e.g. `SSH key exists`)
+- suite cleanup
+
+Setup is then fast and independent of the UI, while the behavior under test
+is both performed and checked through the UI.
+
+```
+tests/regression/keypair/test_keypair.robot   # same suite for crd | rest | gui
+keywords/keypair.resource                     # actions/checks vs. API setup
+libs/keywords/keypair_keywords.py
+libs/keypair/keypair.py                       # actions/checks -> strategy, setup -> API
+libs/keypair/gui.py                           # Playwright actions and checks
+libs/gui/session.py                           # browser per suite, context per test
+libs/gui/resource_page.py                     # base page object (Cypress CruResourcePo)
+libs/gui/components/                          # Rancher widgets (Cypress utils/components)
+```
+
+**Where UI code goes** (grow on demand, don't create empty layers):
+
+| Code | Location |
+|---|---|
+| Browser, login, context per test | `libs/gui/session.py` |
+| Shared list/create/detail page of a resource | `libs/gui/resource_page.py` |
+| Widget used on many pages (table, select, prompt, YAML editor, tabs) | `libs/gui/components/` |
+| One screen's locators and steps, when a resource outgrows `gui.py` (several screens or ~300 lines, e.g. the VM form) | `libs/gui/pages/<screen>_page.py` |
+| Screens of UI-only suites (`login_page.py`, `side_nav.py`, `support_page.py`, etc) | `libs/gui/pages/`, called directly from `libs/keywords/dashboard_keywords.py` |
+| Strategy adapter of a resource (`Base` methods); page logic of simple resources | `libs/<component>/gui.py` |
+
+Rules:
+- Wrap only widgets with behavior. Role and label locators replace the
+  Cypress wrappers for inputs, text areas and checkboxes:
+  `textbox("Name").fill(...)` needs no class.
+- Branches for differences between UI versions go in components or pages,
+  never in tests.
+- One widget per module in `libs/gui/components/`, imported from its module
+  (`from gui.components.header import Header`); the package `__init__.py`
+  lists nothing, so adding a widget touches no other file.
+- Some pages show cluster state only on load (e.g. a host's Storage tab).
+  Check them with `ResourcePage.retry_with_reload()`, never with a sleep.
+
+A suite is tagged `ui` once every action and check it uses has a GUI
+implementation. Components without one fall back to CRD, so the tag is what
+keeps a `gui` run from reporting CRD steps as UI passes.
+The tag is a migration-period guard: once every component has a `gui.py`,
+every suite runs under all three strategies and the tag and its filter can
+be removed.
+
+Tests without an API version (login, navigation, the support page, the
+YAML editor) are tagged `ui ui-only`. `run.sh` excludes `ui-only` from
+crd/rest runs. A test that changes shared state, like a host's custom name,
+restores it through the API in its own teardown, also when it fails.
+
+### Running
+
+```bash
+pip install -r requirements.txt
+playwright install chromium            # once; the Docker image already has it
+
+./run.sh -S gui                        # all UI suites (tag ui; same .env as crd runs)
+./run.sh -S gui -f tests/regression/keypair/test_keypair.robot
+UI_HEADLESS=false UI_SLOW_MO=500 ./run.sh -S gui   # watch it locally
+```
+
+Optional settings (environment): `UI_BROWSER` (chromium|firefox|webkit),
+`UI_HEADLESS` (true), `UI_SLOW_MO` (0 ms), `UI_TIMEOUT` (30 s per action).
+
+Under `-S gui`, `run.sh` always adds `--exclude NOTui`. Components without
+a `gui.py` fall back to CRD, so without this filter the frontend testrun
+could report API runs as UI passes. The filter combines with
+`-i`/`-t`/`-s`/`-f` (e.g. `-S gui -i p0` = p0 AND ui), and a selection with
+no `ui` tests fails instead of passing silently.
+
+Each suite logs in once. Every test gets a fresh browser context, and a
+failed test keeps a screenshot and a Playwright trace in
+`<output dir>/gui-artifacts/`, both linked from `log.html`. Archive the
+output dir. Open a trace with `playwright show-trace <file>.zip` to step
+through every action with DOM snapshots, network calls and console logs.
+
+### Engineering standards
+
+These rules come from the Playwright migration proposal. They apply to every UI test, AI-generated
+code and review:
+
+1. Do setup (Given) and cleanup through the API. Use the UI for the behavior under test:
+   the When-actions and the Then-checks.
+2. Every test is standalone: unique names (`Generate Unique Name`), no ordering, no shared state.
+3. No fixed sleeps. Wait on element state (Playwright `expect`) or cluster state.
+4. Locator priority: `get_by_role` > `get_by_label` > `get_by_test_id`.
+   No CSS classes, no index or row/column selectors. Find table rows by
+   their accessible names (e.g. checkbox `Select <ns>/<name>`).
+5. Detect cluster capabilities (nodes, NICs, storage, backup target) and skip
+   cleanly when unsupported. Never hardcode topology.
+6. Run headless in CI, with a fresh context per test and the trace saved on failure (built in).
+7. Missing a stable hook? Add a `data-testid` in harvester-ui-extension rather than a fragile selector.
+
+### Adding a GUI implementation
+
+1. Implement the component's `Base` (user actions and checks) in
+   `libs/<component>/gui.py`. Setup/cleanup helpers (`ApiBase`) stay on `crd.py`/`rest.py`.
+   Check what the user sees, e.g. the list's State cell or the detail page fields.
+   Get the session per call (`get_gui_session()`), never in `__init__`:
+   Robot instantiates libraries before Suite Setup logs in.
+2. Build on `ResourcePage` (navigation, Name/Namespace/Description, save,
+   row actions, delete prompt). Put a widget used by several pages into
+   `libs/gui/components/`, not into one page.
+3. Assert the API response of save/delete (`ResourcePage.save`/`delete` use
+   `expect_response`) so a failed request fails the step itself.
+4. Timeouts arrive in seconds from the keyword layer. Convert to ms only in `gui.py`.
+5. Explore the live UI to find locators: `page.locator("main").aria_snapshot()`
+   prints the accessibility tree, and `playwright codegen --target python <url>` records actions.
+6. Tag the suite `ui` (otherwise `-S gui` filters it out) and verify with
+   `./run.sh -S gui -f <suite>`.
+
+
 ## Test Reports
 
 After test execution, reports are generated in the `results/` directory:
@@ -557,7 +710,7 @@ harvester_robot_tests/
     │   ├── __init__.robot           # applies the `regression` tag to the whole tree
     │   ├── vm/                      # VM lifecycle, negative, volumes, hot-plug
     │   ├── volume/                  # PVC CRUD, negative, from-image, resize, snapshot
-    │   ├── image/                   # image tests grouped by different sources, negative
+    │   ├── image/                   # image tests grouped by different sources, resilient
     │   ├── backup/                  # VM backup and restore (needs backup-target)
     │   ├── addon/                   # addon + NVIDIA toolkit
     │   ├── rancher/                 # Rancher integration

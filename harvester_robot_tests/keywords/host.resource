@@ -198,6 +198,52 @@ Cordon all the standard nodes except named ${node_name}
     Log    Cordoned ${cordoned}; only ${node_name} is schedulable
     RETURN    ${cordoned}
 
+# ---- host settings: user actions (selected strategy) ----
+Host custom name and console URL are set
+    [Arguments]    ${node_name}    ${custom_name}    ${console_url}
+    [Documentation]    UI: Hosts > Edit Config > Basics
+    host_keywords.set host custom name and console url    ${node_name}    ${custom_name}    ${console_url}
+
+Host custom name is set in YAML
+    [Arguments]    ${node_name}    ${custom_name}
+    [Documentation]    UI-only: Hosts > Edit YAML, add the custom-name annotation
+    host_keywords.set host custom name in yaml    ${node_name}    ${custom_name}
+
+# ---- host settings: checks (selected strategy) ----
+Host should be shown with custom name
+    [Arguments]    ${node_name}    ${custom_name}    ${timeout}=${WAIT_TIMEOUT}
+    host_keywords.wait for host custom name    ${node_name}    ${custom_name}    ${timeout}
+
+Host console URL should be
+    [Arguments]    ${node_name}    ${expected_url}
+    ${actual}=    host_keywords.get host console url    ${node_name}
+    Should Be Equal    ${actual}    ${expected_url}    msg=Host ${node_name} has console URL ${actual}
+
+# ---- host disks: user actions (selected strategy) ----
+Host disk is added
+    [Arguments]    ${node_name}    ${dev_path}    ${engine}=LonghornV2
+    [Documentation]    UI: Hosts > Edit Config > Storage > Add Disk, pick the provisioner
+    host_keywords.add host disk    ${node_name}    ${dev_path}    ${engine}
+
+Host disk is removed
+    [Arguments]    ${node_name}    ${dev_path}
+    [Documentation]    UI: Hosts > Edit Config > Storage, remove the disk
+    host_keywords.remove host disk    ${node_name}    ${dev_path}
+
+# ---- host disks: checks (selected strategy) ----
+Host disk should be provisioned
+    [Arguments]    ${node_name}    ${dev_path}    ${engine}=LonghornV2    ${timeout}=${WAIT_TIMEOUT}
+    host_keywords.wait for host disk provisioned    ${node_name}    ${dev_path}    ${engine}    ${timeout}
+
+Host disk should be removed
+    [Arguments]    ${node_name}    ${dev_path}    ${timeout}=${WAIT_TIMEOUT}
+    host_keywords.wait for host disk removed    ${node_name}    ${dev_path}    ${timeout}
+
+# ---- host settings: cleanup (API) ----
+Host custom name and console URL are cleared
+    [Arguments]    ${node_name}
+    host_keywords.clear host custom name and console url via api    ${node_name}
+
 Host IPv6 State Should Match Install Choice
     [Documentation]    Per node: /oem/harvester.config, kernel sysctl (runtime and
     ...    drop-in), management device address and NetworkManager profile agree.

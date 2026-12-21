@@ -10,12 +10,14 @@ from crd import get_cr, patch_cr
 from utility.utility import logging, get_retry_count_and_interval
 from constant import (
     DEFAULT_TIMEOUT_SHORT, DEFAULT_TIMEOUT,
-    LONGHORN_API_GROUP, LONGHORN_API_VERSION, LONGHORN_NAMESPACE
+    LONGHORN_API_GROUP, LONGHORN_API_VERSION, LONGHORN_NAMESPACE,
+    HOST_CUSTOM_NAME_ANNOTATION, HOST_CONSOLE_URL_ANNOTATION,
 )
-from host.base import Base
+from blockdevice import Blockdevice
+from host.base import Base, HostDisks, HostSettings
 
 
-class CRD(Base):
+class CRD(Base, HostSettings, HostDisks):
     """
     Host CRD implementation
     """
@@ -543,3 +545,77 @@ class CRD(Base):
             )
 
         return self.get_lh_node(node_name)
+
+    # ---- HostSettings (Custom Name / Console URL annotations) ----
+    def set_node_annotations(self, node_name, annotations):
+        """Merge-patch node annotations; a None value removes the key"""
+        body = {"metadata": {"annotations": annotations}}
+        self.core_api.patch_node(name=node_name, body=body)
+        logging(f"Patched annotations {annotations} on node {node_name}")
+
+    def get_node_annotation(self, node_name, key):
+        annotations = self.core_api.read_node(name=node_name).metadata.annotations or {}
+        return annotations.get(key, "")
+
+    def set_custom_name_and_console_url(self, node_name, custom_name, console_url):
+        self.set_node_annotations(node_name, {HOST_CUSTOM_NAME_ANNOTATION: custom_name,
+                                              HOST_CONSOLE_URL_ANNOTATION: console_url})
+
+    def clear_custom_name_and_console_url(self, node_name):
+        self.set_node_annotations(node_name, {HOST_CUSTOM_NAME_ANNOTATION: None,
+                                              HOST_CONSOLE_URL_ANNOTATION: None})
+
+    def wait_for_custom_name(self, node_name, custom_name, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            actual = self.get_node_annotation(node_name, HOST_CUSTOM_NAME_ANNOTATION)
+            if actual == custom_name:
+                return True
+            time.sleep(3)
+        raise AssertionError(f"Host {node_name} custom name is '{actual}', "
+                             f"expected '{custom_name}'")
+
+    def get_console_url(self, node_name):
+        return self.get_node_annotation(node_name, HOST_CONSOLE_URL_ANNOTATION)
+
+    # ---- HostDisks (blockdevices in longhorn-system) ----
+    def _blockdevice(self, node_name, dev_path):
+        component = Blockdevice()
+        for bd in component.list(LONGHORN_NAMESPACE):
+            spec = bd.get("spec", {})
+            if spec.get("nodeName") == node_name and spec.get("devPath") == dev_path:
+                return component, bd
+        raise AssertionError(f"No blockdevice {dev_path} on host {node_name}")
+
+    def add_disk(self, node_name, dev_path, engine):
+        component, bd = self._blockdevice(node_name, dev_path)
+        component.provision_longhorn_storage(bd["metadata"]["name"], engine, LONGHORN_NAMESPACE)
+
+    def remove_disk(self, node_name, dev_path):
+        component, bd = self._blockdevice(node_name, dev_path)
+        component.unprovision_longhorn_storage(bd["metadata"]["name"], LONGHORN_NAMESPACE)
+
+    def _wait_for_blockdevice(self, node_name, dev_path, timeout, done, expected):
+        deadline = time.time() + timeout
+        while True:
+            _, bd = self._blockdevice(node_name, dev_path)
+            if done(bd):
+                return True
+            if time.time() > deadline:
+                raise AssertionError(f"Disk {dev_path} on host {node_name} is not {expected}: "
+                                     f"{bd.get('status', {}).get('provisionPhase')}")
+            time.sleep(5)
+
+    def wait_for_disk_provisioned(self, node_name, dev_path, engine, timeout):
+        def done(bd):
+            longhorn = bd["spec"].get("provisioner", {}).get("longhorn", {})
+            return (bd.get("status", {}).get("provisionPhase") == "Provisioned"
+                    and longhorn.get("engineVersion") == engine)
+        return self._wait_for_blockdevice(node_name, dev_path, timeout, done,
+                                          f"provisioned with {engine}")
+
+    def wait_for_disk_removed(self, node_name, dev_path, timeout):
+        return self._wait_for_blockdevice(
+            node_name, dev_path, timeout,
+            lambda bd: bd.get("status", {}).get("provisionPhase") == "Unprovisioned",
+            "unprovisioned")

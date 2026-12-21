@@ -32,10 +32,10 @@ class StorageNetwork(Base):
         except ValueError:
             self._strategy = HarvesterOperationStrategy.CRD
 
-        if self._strategy == HarvesterOperationStrategy.CRD:
-            self.storage_network = CRD()
-        else:
+        if self._strategy == HarvesterOperationStrategy.REST:
             self.storage_network = Rest()
+        else:
+            self.storage_network = CRD()
 
     def enable_storage_network(self, vlan_id, cluster_network, ip_range,
                                share_rwx=False):

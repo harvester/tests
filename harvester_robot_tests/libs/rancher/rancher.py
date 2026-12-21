@@ -32,10 +32,10 @@ class Rancher(Base):
             # If invalid value, default to CRD
             self._strategy = HarvesterOperationStrategy.CRD
 
-        if self._strategy == HarvesterOperationStrategy.CRD:
-            self.rancher = CRD()
-        else:
+        if self._strategy == HarvesterOperationStrategy.REST:
             self.rancher = Rest()
+        else:
+            self.rancher = CRD()
 
         # Lazily created only if the active strategy isn't already Rest -
         # see install_chart(), which always uses Rest regardless of strategy.

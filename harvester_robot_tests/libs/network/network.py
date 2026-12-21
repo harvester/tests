@@ -32,10 +32,10 @@ class Network(Base):
         except ValueError:
             self._strategy = HarvesterOperationStrategy.CRD
 
-        if self._strategy == HarvesterOperationStrategy.CRD:
-            self.network = CRD()
-        else:
+        if self._strategy == HarvesterOperationStrategy.REST:
             self.network = Rest()
+        else:
+            self.network = CRD()
 
     # Cluster Network Operations
     def create_cluster_network(self, name):

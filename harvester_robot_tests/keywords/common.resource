@@ -2,15 +2,28 @@
 Documentation    Common Keywords
 Library          ../libs/keywords/common_keywords.py
 Library          ../libs/keywords/kubeovn_keywords.py
+Library          ../libs/keywords/gui_keywords.py
 Resource         variables.resource
 
 
 *** Keywords ***
 Set up test environment
-    [Documentation]    Initialize test environment
-    Log    Setting up test environment
+    [Documentation]    Initialize the API clients and, for the gui strategy, a
+    ...    logged-in browser. The API clients are always needed: test setup
+    ...    and cleanup go through the API, while under gui the steps under
+    ...    test (When and Then) run in the browser. Pair it with
+    ...    `Tear down test environment` in the suite teardown.
+    ${strategy}=    common_keywords.get operation strategy
+    Log    Setting up test environment (strategy: ${strategy})
+    Set Suite Metadata    Operation Strategy    ${strategy}
     common_keywords.init harvester api client    ${HARVESTER_ENDPOINT}    ${HARVESTER_USERNAME}    ${HARVESTER_PASSWORD}
     common_keywords.init k8s api client
+    # Opens the browser only for HARVESTER_OPERATION_STRATEGY=gui
+    gui_keywords.init gui session    ${HARVESTER_ENDPOINT}    ${HARVESTER_USERNAME}    ${HARVESTER_PASSWORD}
+
+Tear down test environment
+    [Documentation]    Close the GUI browser (no-op for crd/rest)
+    gui_keywords.close gui session
 
 Generate Unique Name
     # TODO:
@@ -75,6 +88,8 @@ Common Suite Teardown
 
 Common Test Teardown
     Run Keyword If Test Failed    Log Variables
+    # gui: closes the test's browser context, keeps screenshot + trace on failure
+    gui_keywords.finish gui test    ${SUITE NAME}-${TEST NAME}    ${TEST STATUS}
 
 # Generic negative-result assertions (operate on a {success, code, message} dict
 # returned by any "Try To ..." keyword, regardless of resource type).

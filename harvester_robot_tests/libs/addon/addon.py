@@ -32,10 +32,10 @@ class Addon(Base):
             # If invalid value, default to CRD
             self._strategy = HarvesterOperationStrategy.CRD
 
-        if self._strategy == HarvesterOperationStrategy.CRD:
-            self.addon = CRD()
-        else:
+        if self._strategy == HarvesterOperationStrategy.REST:
             self.addon = Rest()
+        else:
+            self.addon = CRD()
 
     def get_addon(self, addon_name):
         """Get addon details - delegates to implementation"""

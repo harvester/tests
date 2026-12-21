@@ -30,10 +30,10 @@ class VMTemplate(Base):
         except ValueError:
             self._strategy = HarvesterOperationStrategy.CRD
 
-        if self._strategy == HarvesterOperationStrategy.CRD:
-            self.vm_template = CRD()
-        else:
+        if self._strategy == HarvesterOperationStrategy.REST:
             self.vm_template = Rest()
+        else:
+            self.vm_template = CRD()
 
     def list_templates(self, namespace=HARVESTER_PUBLIC_NAMESPACE):
         """List templates - delegates to implementation"""

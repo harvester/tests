@@ -7,9 +7,10 @@ from enum import Enum
 
 # Operation Strategy
 class HarvesterOperationStrategy(Enum):
-    """Strategy for Harvester operations - REST API or CRD"""
+    """Strategy for Harvester operations - REST API, CRD or GUI (Playwright)"""
     REST = "rest"
     CRD = "crd"
+    GUI = "gui"
 
 
 # Harvester API Groups
@@ -38,6 +39,7 @@ VIRTUALMACHINETEMPLATEVERSION_PLURAL = "virtualmachinetemplateversions"
 VOLUME_PLURAL = "volumes"
 PERSISTENTVOLUMECLAIM_PLURAL = "persistentvolumeclaims"
 VIRTUALMACHINEBACKUP_PLURAL = "virtualmachinebackups"
+KEYPAIR_PLURAL = "keypairs"
 
 # Backup / Restore
 SETTING_BACKUP_TARGET = "backup-target"
@@ -54,6 +56,16 @@ BACKING_IMAGE_PREFIX = "vmi"
 BACKINGIMAGE_PLURAL = "backingimages"
 # CRD holding the VirtualMachineImage schema (used for feature detection)
 VIRTUALMACHINEIMAGE_CRD = f"{VIRTUALMACHINEIMAGE_PLURAL}.{HARVESTER_API_GROUP}"
+
+# Host annotations behind the UI's Custom Name / Console URL fields
+HOST_CUSTOM_NAME_ANNOTATION = "harvesterhci.io/host-custom-name"
+HOST_CONSOLE_URL_ANNOTATION = "harvesterhci.io/host-console-url"
+
+# Longhorn engine versions (blockdevice spec) and their provisioner labels in the UI
+LONGHORN_PROVISIONER_LABELS = {
+    "LonghornV1": "Longhorn V1 (CSI)",
+    "LonghornV2": "Longhorn V2 (CSI)",
+}
 
 # Test Labels
 LABEL_TEST = "harvesterhci.io/test"

@@ -121,6 +121,21 @@ def get_cluster_version_release():
     return release
 
 
+def get_operation_strategy():
+    """The selected HarvesterOperationStrategy (env HARVESTER_OPERATION_STRATEGY,
+    default crd). Single place that parses it; an unknown value fails fast
+    instead of silently running another strategy.
+    """
+    from constant import HarvesterOperationStrategy
+    value = os.getenv("HARVESTER_OPERATION_STRATEGY", "crd").strip().lower() or "crd"
+    try:
+        return HarvesterOperationStrategy(value)
+    except ValueError:
+        choices = ", ".join(s.value for s in HarvesterOperationStrategy)
+        raise ValueError(f"Unknown HARVESTER_OPERATION_STRATEGY '{value}' "
+                         f"(use one of: {choices})") from None
+
+
 def get_retry_count_and_interval():
     """Get retry count and interval from environment or defaults"""
     retry_count = int(os.getenv('RETRY_COUNT', '100'))

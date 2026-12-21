@@ -30,6 +30,11 @@ class common_keywords:
         """Initialize Kubernetes API client"""
         return init_k8s_api_client()
 
+    def get_operation_strategy(self):
+        """Selected strategy name: crd, rest or gui"""
+        from utility.utility import get_operation_strategy
+        return get_operation_strategy().value
+
     def generate_name_with_suffix(self, kind, suffix, precise=False):
         """Generate unique name with timestamp"""
         return generate_name_with_suffix(kind, suffix, precise)
