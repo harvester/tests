@@ -157,6 +157,12 @@ class CRD(Base):
                 sets domain.ioThreadsPolicy
             supplemental_pool_thread_count: optional int, sets
                 domain.ioThreads.supplementalPoolThreadCount
+
+        Networking:
+            extra_networks: optional bridge NICs, each with name, network_name
+                (namespace/NAD), and optional mac_address
+            network_data: optional cloud-init v2 network configuration
+            pod_mac_address: optional MAC for the default masquerade NIC
         """
 
         # Look up the image's actual storage class from Harvester.
@@ -309,12 +315,9 @@ class CRD(Base):
         logging(f"Volume claim templates for VM {vm_name}: {volume_claim_templates}")
         logging(f"Volume spec_devices_disks for VM {vm_name}: {spec_devices_disks}")
 
-        # Optional cloud-init NoCloud disk: if ssh_public_key is provided,
-        # authorizes it for guest SSH access (used by exec_command_in_vm /
-        # Execute Command In VM). Without this the VM has no way to log in
-        # with the generated guest keypair.
+        # Cloud-init can configure guest networking independently of SSH keys.
         ssh_public_key = kwargs.get("ssh_public_key")
-        if ssh_public_key:
+        if ssh_public_key or kwargs.get("network_data"):
             spec_devices_disks.append(
                 {"name": "cloudinitdisk", "disk": {"bus": "virtio"}}
             )
@@ -322,8 +325,9 @@ class CRD(Base):
                 {
                     "name": "cloudinitdisk",
                     "cloudInitNoCloud": {
-                        "networkData": "",
-                        "userData": build_ssh_user_data(ssh_public_key)
+                        "networkData": kwargs.get("network_data", ""),
+                        "userData": (build_ssh_user_data(ssh_public_key) if ssh_public_key
+                                     else "#cloud-config\n{}\n")
                     }
                 }
             )
@@ -414,6 +418,8 @@ class CRD(Base):
                 }
             }
         }
+        self._add_networks(body["spec"]["template"]["spec"], kwargs)
+
         # Pin the VM to a node when requested. Needed for node-local storage
         # (e.g. LVM): the PV carries a node affinity, so its consumer VM has
         # to run on that node for volumes to bind and attach.
@@ -439,6 +445,26 @@ class CRD(Base):
         except ApiException as e:
             logging(f"Failed to create VirtualMachine: {e}")
             raise
+
+    @staticmethod
+    def _add_networks(spec, options):
+        """Add Multus bridge NICs while retaining the primary masquerade NIC."""
+        interfaces = spec["domain"]["devices"]["interfaces"]
+        if options.get("pod_mac_address"):
+            interfaces[0]["macAddress"] = options["pod_mac_address"]
+        names = {network["name"] for network in spec["networks"]}
+        for attachment in options.get("extra_networks", []):
+            name = attachment["name"]
+            if name in names:
+                raise ValueError(f"Duplicate VM network name: {name}")
+            names.add(name)
+            interface = {"name": name, "model": "virtio", "bridge": {}}
+            if attachment.get("mac_address"):
+                interface["macAddress"] = attachment["mac_address"]
+            interfaces.append(interface)
+            spec["networks"].append({
+                "name": name, "multus": {"networkName": attachment["network_name"]},
+            })
 
     def delete(self, vm_name, namespace=DEFAULT_NAMESPACE):
         """Delete a VM together with the PVCs it owns (boot + data disks).
