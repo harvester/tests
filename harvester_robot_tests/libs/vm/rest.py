@@ -98,6 +98,24 @@ class Rest(Base):
             "wait_for_paused is only implemented for the CRD strategy; "
             "run with HARVESTER_OPERATION_STRATEGY=crd")
 
+    def storage_migrate(self, vm_name, source_volume, target_volume):
+        """Start an online storage migration (Harvester API action storageMigration)"""
+        code, data = get_harvester_api_client().vms.storage_migrate(
+            vm_name, source_volume, target_volume)
+        assert code in (200, 204), (
+            f"Failed to start storage migration of VM {vm_name}: {code}, {data}")
+
+    def cancel_storage_migration(self, vm_name):
+        """Cancel an online storage migration (Harvester API action cancelStorageMigration)"""
+        code, data = get_harvester_api_client().vms.cancel_storage_migration(vm_name)
+        assert code in (200, 204), (
+            f"Failed to cancel storage migration of VM {vm_name}: {code}, {data}")
+
+    def abort_migration(self, vm_name):
+        """Abort the current migration (Harvester API action abortMigration deletes the VMIM)"""
+        code, data = get_harvester_api_client().vms.abort_migrate(vm_name)
+        assert code in (200, 204), f"Failed to abort the migration of VM {vm_name}: {code}, {data}"
+
     def get_actions(self, vm_name):
         """Names of the actions the Harvester API offers for the VM"""
         code, data = get_harvester_api_client().vms.get(vm_name)

@@ -68,6 +68,9 @@ class CRD(Base):
                 }
             }
         }
+        # Pre-bind to a named PersistentVolume; a missing PV keeps the claim Pending
+        if kwargs.get('pv_name'):
+            body['spec']['volumeName'] = kwargs['pv_name']
 
         # Add Longhorn-specific parameters
         if numberOfReplicas:

@@ -63,6 +63,29 @@ class VM(Base):
     def try_get(self, vm_name):
         return self.vm.try_get(vm_name)
 
+    def storage_migrate(self, vm_name, source_volume, target_volume):
+        # Storage migration is a Harvester API action, so always use REST
+        return Rest().storage_migrate(vm_name, source_volume, target_volume)
+
+    def cancel_storage_migration(self, vm_name):
+        return Rest().cancel_storage_migration(vm_name)
+
+    def abort_migration(self, vm_name):
+        return Rest().abort_migration(vm_name)
+
+    def get_vmi_annotations(self, vm_name):
+        # VMI and migration objects are read from the cluster directly
+        return CRD().get_vmi_annotations(vm_name)
+
+    def set_vmi_annotations(self, vm_name, annotations):
+        return CRD().set_vmi_annotations(vm_name, annotations)
+
+    def list_migrations(self, vm_name):
+        return CRD().list_migrations(vm_name)
+
+    def wait_for_migration_phase(self, vm_name, phases, timeout):
+        return CRD().wait_for_migration_phase(vm_name, phases, timeout)
+
     def get_actions(self, vm_name):
         # Actions only exist in Harvester API responses, so always use REST
         return Rest().get_actions(vm_name)

@@ -69,6 +69,14 @@ Create Volume
     volume_keywords.create_volume    ${vol_name}    ${size}    ${replicas}    blockdev
     ...    storage_class=${storage_class}    volume_mode=${volume_mode}    access_mode=${access_mode}
 
+Create Unbindable Volume
+    [Arguments]    ${vol_name}    ${size}=${DEFAULT_VOLUME_SIZE}    ${storage_class}=${DEFAULT_STORAGE_CLASS}
+    [Documentation]    Create a volume pre-bound to a PersistentVolume that does not exist,
+    ...    so the claim stays Pending. Used as a storage migration target whose
+    ...    migration can never finish.
+    volume_keywords.create_volume    ${vol_name}    ${size}    ${DEFAULT_VM_REPLICAS}    blockdev
+    ...    storage_class=${storage_class}    pv_name=${vol_name}-missing-pv
+
 Create ${size_gi}Gi Volume
     [Arguments]    ${vol_name}
     Create Volume    ${vol_name}    ${size_gi}Gi
