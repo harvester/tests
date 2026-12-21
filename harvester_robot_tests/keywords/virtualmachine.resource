@@ -389,3 +389,22 @@ VM Should Boot And Write To Disk
     ...    ${username}    pkey=${pkey}
     Should Match Regexp    ${output.strip()}    ^[0-9a-f]{8}$
     ...    msg=Failed to write to the disk of ${vm_name}: ${output}
+
+VM is pinned to node
+    [Arguments]    ${vm_name}    ${node_name}
+    [Documentation]    Pin the VM to ${node_name} with the kubernetes.io/hostname
+    ...    node selector, as "Run VM on specific node" in the UI does
+    vm_keywords.update_vm_spec    ${vm_name}    node_selector    ${node_name}
+
+VM node pin is removed
+    [Arguments]    ${vm_name}
+    [Documentation]    Remove the node selector of the VM
+    vm_keywords.update_vm_spec    ${vm_name}    node_selector    ${EMPTY}
+
+VM should not require a restart
+    [Arguments]    ${vm_name}
+    [Documentation]    Assert that KubeVirt applied the last VM change without
+    ...    setting the RestartRequired condition
+    ${status}=    vm_keywords.get_vm_condition_status    ${vm_name}    RestartRequired
+    Should Not Be Equal As Strings    ${status}    True
+    ...    msg=VM ${vm_name} has the RestartRequired condition set
