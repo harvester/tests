@@ -349,3 +349,24 @@ def exec_command_in_vm(
             vm_client.close()
     finally:
         host_client.close()
+
+
+def exec_command_on_host(node_name, command):
+    """Run a shell command on a Harvester host node over SSH, as the
+    `rancher` user with SSH_PRIVATE_KEY. No jump-host forwarding is needed.
+
+    Args:
+        node_name: Kubernetes node name of the host
+        command: shell command to run
+
+    Returns:
+        (exit_status, stdout, stderr): int, str, str
+    """
+    host_ip = _get_node_internal_ip(node_name)
+    host_client = _open_jumphost_connection(host_ip)
+    try:
+        _, out, err = host_client.exec_command(command)  # nosec B601
+        exit_status = out.channel.recv_exit_status()
+        return exit_status, out.read().decode(), err.read().decode()
+    finally:
+        host_client.close()

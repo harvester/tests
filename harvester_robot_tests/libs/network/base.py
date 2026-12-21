@@ -141,3 +141,17 @@ class Base(ABC):
             name: IP pool name
         """
         pass
+
+    # Link Monitor Operations
+    @abstractmethod
+    def get_link_monitor(self, name):
+        """Get a LinkMonitor.
+
+        Args:
+            name: LinkMonitor name (for example "nic", or the name of a
+                cluster network, whose link monitor shares its name)
+
+        Returns:
+            dict: LinkMonitor object, including status.linkStatus
+        """
+        pass

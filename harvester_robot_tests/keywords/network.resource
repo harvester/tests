@@ -113,3 +113,16 @@ Delete IP Pool
     ...                   name: IP pool name
     Log    Deleting IP pool: ${name}
     network_keywords.delete_ip_pool    ${name}
+
+# Link Monitor Operations
+Link Monitor Speeds Should Match Hosts
+    [Arguments]    ${name}    @{link_names}
+    [Documentation]    Verify that the speed a LinkMonitor reports for each link
+    ...               equals /sys/class/net/<link>/speed on that node, and that
+    ...               speed is omitted when the kernel reports it as unknown.
+    ...               Args:
+    ...                   name: LinkMonitor name ("nic", "mgmt", or a cluster network name)
+    ...                   link_names: optional link names to check (all links when empty)
+    ${checked}=    network_keywords.verify_link_monitor_speeds_match_hosts    ${name}    @{link_names}
+    Log    Checked links: ${checked}
+    RETURN    ${checked}
