@@ -26,6 +26,19 @@ Volume Phase Is ${phase}
     ${status}=    volume_keywords.get_volume_status    ${vol_name}
     Should Be Equal As Strings    ${status["phase"]}    ${phase}
 
+Get PVC Identity
+    [Arguments]    ${pvc_name}
+    ${metadata}=    volume_keywords.get_volume_metadata    ${pvc_name}
+    Should Not Be Empty    ${metadata}[uid]
+    RETURN    ${metadata}[uid]
+
+PVC Should Be Retained
+    [Arguments]    ${pvc_name}    ${uid}
+    ${metadata}=    volume_keywords.get_volume_metadata    ${pvc_name}
+    Should Be Equal    ${metadata}[uid]    ${uid}
+    Should Be Equal    ${metadata}[deletionTimestamp]    ${NONE}
+    Volume Phase Is Bound    ${pvc_name}
+
 Volume State Is Ready/In-use
     [Arguments]    ${vol_name}
     ${blocking}=    volume_keywords.get_volume_blocking_conditions    ${vol_name}
@@ -190,6 +203,25 @@ Clone Volume From Volume
     ...    volume_mode=${volume_mode}
     ...    access_mode=${access_mode}
     ...    size=${size}
+
+DataVolume Should Be Complete
+    [Arguments]    ${pvc_name}
+    [Documentation]    Return the succeeded CDI DataVolume for a PVC. Requires the CRD strategy.
+    ${dv}=    volume_keywords.get_data_volume    ${pvc_name}
+    Should Be Equal    ${dv}[status][phase]    Succeeded
+    ${deleting}=    Evaluate    $dv['metadata'].get('deletionTimestamp')
+    Should Be Equal    ${deleting}    ${NONE}
+    RETURN    ${dv}
+
+CDI Clone Should Be Complete
+    [Arguments]    ${pvc_name}    ${image_name}
+    [Documentation]    Verify a completed CDI DataVolume cloned the image's PVC.
+    ${dv}=    DataVolume Should Be Complete    ${pvc_name}
+    Should Be Equal    ${dv}[spec][source][pvc][namespace]    ${DEFAULT_NAMESPACE}
+    Should Be Equal    ${dv}[spec][source][pvc][name]    ${image_name}
+    ${claim}=    Evaluate    $dv['status'].get('claimName') or $dv['metadata']['name']
+    Should Be Equal    ${claim}    ${pvc_name}
+    Should Not Be Equal    ${pvc_name}    ${image_name}
 
 Restore Volume From Snapshot
     [Arguments]    ${vol_name}    ${snapshot_name}    ${new_vol_name}    ${storage_class}=${DEFAULT_STORAGE_CLASS}    ${volume_mode}=Block    ${access_mode}=ReadWriteMany    ${size}=${EMPTY}

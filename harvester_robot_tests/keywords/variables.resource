@@ -38,6 +38,10 @@ ${DEFAULT_STORAGE_CLASS}        harvester-longhorn
 ${DEFAULT_VOLUME_SIZE}          10Gi
 ${RWX_HOST_STORAGE_CLASS}       %{RWX_HOST_STORAGE_CLASS=longhorn-rwx}
 
+# CDI image tests reuse the supplied class before considering automatic LVM setup.
+${CDI_STORAGE_CLASS}            %{CDI_STORAGE_CLASS=}
+${CDI_STORAGE_BACKEND}          %{CDI_STORAGE_BACKEND=lvm}
+
 # Test Execution
 ${LOOP_COUNT}                   3
 ${RETRY_COUNT}                  100
