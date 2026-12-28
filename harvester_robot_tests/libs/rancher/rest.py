@@ -574,6 +574,7 @@ class Rest(Base):
                             "controlPlaneRole": True,
                             "etcdRole": True,
                             "workerRole": True,
+                            "drainBeforeDelete": True,
                             "machineConfigRef": {
                                 "kind": "HarvesterConfig",
                                 "name": harvester_config_name
@@ -746,6 +747,7 @@ class Rest(Base):
                 "controlPlaneRole": False,
                 "etcdRole": False,
                 "workerRole": True,
+                "drainBeforeDelete": True,
                 "machineConfigRef": {
                     "kind": "HarvesterConfig",
                     "name": harvester_config_name
