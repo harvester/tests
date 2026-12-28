@@ -924,6 +924,7 @@ class CRD(Base):
                             "controlPlaneRole": True,
                             "etcdRole": True,
                             "workerRole": True,
+                            "drainBeforeDelete": True,
                             "machineConfigRef": {
                                 "kind": "HarvesterConfig",
                                 "name": harvester_config_name
@@ -1098,6 +1099,7 @@ class CRD(Base):
                 "controlPlaneRole": False,
                 "etcdRole": False,
                 "workerRole": True,
+                "drainBeforeDelete": True,
                 "machineConfigRef": {
                     "kind": "HarvesterConfig",
                     "name": harvester_config_name
