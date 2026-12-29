@@ -12,6 +12,7 @@ from crd import (
 from constant import (
     HARVESTER_API_GROUP, HARVESTER_API_VERSION,
     VIRTUALMACHINEIMAGE_PLURAL, VIRTUALMACHINEIMAGE_CRD, DEFAULT_NAMESPACE,
+    VIRTUALMACHINEIMAGEDOWNLOADER_PLURAL,
     LONGHORN_API_GROUP, LONGHORN_API_VERSION, LONGHORN_NAMESPACE,
     BACKINGIMAGE_PLURAL,
     IMAGE_STATE_ACTIVE, IMAGE_STATE_IMPORTING, IMAGE_STATE_FAILED,
@@ -326,6 +327,122 @@ class CRD(Base):
             )
 
         return matches[0]
+
+    def get_virtual_size(self, image_name, namespace=DEFAULT_NAMESPACE):
+        """Return the image's virtual size in bytes (status.virtualSize)"""
+        image = self.get(image_name, namespace)
+        return int(image.get("status", {}).get("virtualSize", 0))
+
+    def request_export(self, image_name, namespace=DEFAULT_NAMESPACE):
+        """
+        Create the VirtualMachineImageDownloader that exports a CDI-backed image
+
+        Harvester's download action looks the downloader up by the image's
+        name, so the downloader must carry that name. Its controller converts
+        the image volume to qcow2 and serves it from a Deployment named
+        <image>-downloader.
+        """
+        body = {
+            "apiVersion": f"{HARVESTER_API_GROUP}/{HARVESTER_API_VERSION}",
+            "kind": "VirtualMachineImageDownloader",
+            "metadata": {
+                "name": image_name,
+                "namespace": namespace,
+                "labels": {LABEL_TEST: LABEL_TEST_VALUE},
+            },
+            "spec": {
+                "imageName": image_name,
+                "compressType": "qcow2",
+            },
+        }
+        logging(f"Requesting export of image {namespace}/{image_name}")
+        return create_cr(
+            group=HARVESTER_API_GROUP,
+            version=HARVESTER_API_VERSION,
+            namespace=namespace,
+            plural=VIRTUALMACHINEIMAGEDOWNLOADER_PLURAL,
+            body=body
+        )
+
+    def get_export(self, image_name, namespace=DEFAULT_NAMESPACE):
+        """Get the VirtualMachineImageDownloader of an image"""
+        return get_cr(
+            group=HARVESTER_API_GROUP,
+            version=HARVESTER_API_VERSION,
+            namespace=namespace,
+            plural=VIRTUALMACHINEIMAGEDOWNLOADER_PLURAL,
+            name=image_name
+        )
+
+    def _export_server_image(self, image_name, namespace):
+        """Image of the export server container, for failure messages"""
+        try:
+            deployment = client.AppsV1Api().read_namespaced_deployment(
+                f"{image_name}-downloader", namespace)
+        except ApiException as e:
+            return f"<deployment not readable: {e.status}>"
+        containers = deployment.spec.template.spec.containers or []
+        return repr(containers[0].image) if containers else "<no containers>"
+
+    def wait_for_export_ready(self, image_name, timeout=DEFAULT_TIMEOUT,
+                              namespace=DEFAULT_NAMESPACE):
+        """Wait until the downloader reports status Ready and a download URL"""
+        endtime = time.time() + timeout
+        status, last_seen = {}, None
+        while time.time() < endtime:
+            try:
+                status = self.get_export(image_name, namespace).get("status", {})
+                if status.get("status") == "Ready" and status.get("downloadUrl"):
+                    logging(f"Export of image {namespace}/{image_name} is ready: "
+                            f"{status['downloadUrl']}")
+                    return status["downloadUrl"]
+                # Not Ready is never final: the controller retries failures, so
+                # keep waiting and only log what changed.
+                seen = (status.get("status"), [
+                    (c.get("type"), c.get("status"), c.get("message"))
+                    for c in status.get("conditions") or []])
+                if seen != last_seen:
+                    logging(f"Export of image {namespace}/{image_name} not ready yet: {seen}")
+                    last_seen = seen
+            except ApiException as e:
+                logging(f"Error getting downloader {namespace}/{image_name}: {e.status}")
+            time.sleep(self.retry_interval)
+
+        # If the server Deployment is missing (404), the conditions say why it
+        # could not be created. Harvester without the fix for
+        # harvester/harvester#12583 leaves them empty.
+        raise AssertionError(
+            f"Export of image {namespace}/{image_name} not ready within {timeout}s: "
+            f"status={status.get('status')!r}, "
+            f"conditions={status.get('conditions')}, "
+            f"export server image={self._export_server_image(image_name, namespace)}"
+        )
+
+    def delete_export(self, image_name, namespace=DEFAULT_NAMESPACE):
+        """Delete the downloader of an image; a missing one is not an error"""
+        try:
+            delete_cr(
+                group=HARVESTER_API_GROUP,
+                version=HARVESTER_API_VERSION,
+                namespace=namespace,
+                plural=VIRTUALMACHINEIMAGEDOWNLOADER_PLURAL,
+                name=image_name
+            )
+        except ApiException as e:
+            if e.status != 404:
+                raise
+
+    def wait_for_export_deleted(self, image_name, timeout=DEFAULT_TIMEOUT,
+                                namespace=DEFAULT_NAMESPACE):
+        """Wait for the downloader of an image to be gone"""
+        wait_for_cr_deleted(
+            group=HARVESTER_API_GROUP,
+            version=HARVESTER_API_VERSION,
+            namespace=namespace,
+            plural=VIRTUALMACHINEIMAGEDOWNLOADER_PLURAL,
+            name=image_name,
+            timeout=timeout
+        )
 
     def list(self, namespace=DEFAULT_NAMESPACE, label_selector=None):
         """List VirtualMachineImages"""

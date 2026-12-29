@@ -6,8 +6,12 @@ from datetime import datetime, timedelta
 from utility.utility import get_harvester_api_client
 from utility.utility import get_retry_count_and_interval
 from utility.utility import logging
-from constant import DEFAULT_NAMESPACE
+from constant import DEFAULT_NAMESPACE, DEFAULT_TIMEOUT
 from image.base import Base
+
+# A qcow2 header starts with the magic, version, backing file offset and
+# size, cluster bits, then the virtual size (big-endian u64 at offset 24).
+QCOW2_HEADER_LEN = 32
 
 
 class Rest(Base):
@@ -33,6 +37,30 @@ class Rest(Base):
         """Create an image and upload a local file."""
         api = get_harvester_api_client()
         return api.images.create_by_file(image_name, file_path, namespace)
+
+    def download(self, image_name, namespace=DEFAULT_NAMESPACE, timeout=DEFAULT_TIMEOUT):
+        """
+        Download an image through the image's download action
+
+        The body is streamed and discarded, so a large image does not fill
+        memory or disk. Returns the served filename, the byte count and the
+        first QCOW2_HEADER_LEN bytes for format checks.
+        """
+        api = get_harvester_api_client()
+        path = api.images.DOWNLOAD_fmt.format(uid=image_name, ns=namespace)
+        header, size = b"", 0
+        with api._get(path, stream=True, timeout=(30, timeout)) as resp:
+            assert resp.ok, (
+                f"Failed to download image {namespace}/{image_name}: "
+                f"{resp.status_code}, {resp.text[:500]}")
+            disposition = resp.headers.get("Content-Disposition", "")
+            for chunk in resp.iter_content(chunk_size=1024 * 1024):
+                if len(header) < QCOW2_HEADER_LEN:
+                    header += chunk[:QCOW2_HEADER_LEN - len(header)]
+                size += len(chunk)
+        filename = disposition.split("filename=", 1)[-1].strip('"') if disposition else ""
+        logging(f"Downloaded image {namespace}/{image_name} as {filename!r}: {size} bytes")
+        return {"filename": filename, "size": size, "header": header}
 
     def wait_for_downloaded(self, image_name, timeout):
         """Wait for image to be downloaded"""

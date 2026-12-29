@@ -19,6 +19,7 @@ class Image:
 
         # For restricted functions
         self.rest = Rest()
+        self.crd = CRD()
 
     def create_from_url(self, image_name, image_url, checksum="", **kwargs):
         return self.image.create_from_url(image_name, image_url, checksum, **kwargs)
@@ -26,6 +27,26 @@ class Image:
     def create_from_file(self, image_name, file_path, namespace=DEFAULT_NAMESPACE):
         # File upload is available only through the REST strategy
         return self.rest.create_from_file(image_name, file_path, namespace)
+
+    # Export: the VirtualMachineImageDownloader is handled through its CRD in
+    # either strategy, and the download itself is a REST action.
+    def request_export(self, image_name, namespace=DEFAULT_NAMESPACE):
+        return self.crd.request_export(image_name, namespace)
+
+    def wait_for_export_ready(self, image_name, timeout, namespace=DEFAULT_NAMESPACE):
+        return self.crd.wait_for_export_ready(image_name, timeout, namespace)
+
+    def delete_export(self, image_name, namespace=DEFAULT_NAMESPACE):
+        return self.crd.delete_export(image_name, namespace)
+
+    def wait_for_export_deleted(self, image_name, timeout, namespace=DEFAULT_NAMESPACE):
+        return self.crd.wait_for_export_deleted(image_name, timeout, namespace)
+
+    def download(self, image_name, timeout, namespace=DEFAULT_NAMESPACE):
+        return self.rest.download(image_name, namespace, timeout)
+
+    def get_virtual_size(self, image_name, namespace=DEFAULT_NAMESPACE):
+        return self.crd.get_virtual_size(image_name, namespace)
 
     def wait_for_downloaded(self, image_name, timeout):
         return self.image.wait_for_downloaded(image_name, timeout)

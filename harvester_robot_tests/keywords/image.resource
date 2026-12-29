@@ -35,6 +35,41 @@ Wait for image downloaded by name
     [Documentation]    Wait for image download to complete
     image_keywords.wait for image downloaded    ${image_name}    ${timeout}
 
+Image export is requested
+    [Arguments]    ${image_name}    ${namespace}=${DEFAULT_NAMESPACE}
+    [Documentation]    Create the VirtualMachineImageDownloader that exports a
+    ...    CDI-backed image as qcow2. It carries the image's name, which is
+    ...    how Harvester's download action finds it.
+    image_keywords.request image export    ${image_name}    ${namespace}
+
+Image export should be ready
+    [Arguments]    ${image_name}    ${timeout}=${WAIT_TIMEOUT}    ${namespace}=${DEFAULT_NAMESPACE}
+    [Documentation]    Wait until the downloader has converted the image and
+    ...    serves it (status Ready with a download URL).
+    image_keywords.wait for image export ready    ${image_name}    ${timeout}    ${namespace}
+
+Exported image should be a qcow2 holding the image
+    [Arguments]    ${image_name}    ${size_alignment}=${4194304}    ${timeout}=${WAIT_TIMEOUT}
+    ...    ${namespace}=${DEFAULT_NAMESPACE}
+    [Documentation]    Download the image through its download action and check
+    ...    the file is a qcow2 holding the whole image volume. Storage may round
+    ...    the volume up (LVM: whole 4 MiB extents), so the virtual size must be
+    ...    the image's rounded up to size_alignment bytes; pass 1 for storage
+    ...    that does not round.
+    image_keywords.exported image should be qcow2 holding image    ${image_name}    ${size_alignment}
+    ...    ${timeout}    ${namespace}
+
+Image export is deleted
+    [Arguments]    ${image_name}    ${namespace}=${DEFAULT_NAMESPACE}
+    [Documentation]    Delete the image's downloader; a missing one is fine.
+    image_keywords.delete image export    ${image_name}    ${namespace}
+
+Image export should be removed
+    [Arguments]    ${image_name}    ${timeout}=${WAIT_TIMEOUT}    ${namespace}=${DEFAULT_NAMESPACE}
+    [Documentation]    Wait for the image's downloader to be gone. Harvester
+    ...    deletes it after a completed download.
+    image_keywords.wait for image export deleted    ${image_name}    ${timeout}    ${namespace}
+
 Delete image by name
     [Arguments]    ${image_name}    ${namespace}=${DEFAULT_NAMESPACE}
     [Documentation]    Delete an image

@@ -30,6 +30,7 @@ LONGHORN_NAMESPACE = "longhorn-system"
 # Harvester Resource Plurals
 VIRTUALMACHINE_PLURAL = "virtualmachines"
 VIRTUALMACHINEIMAGE_PLURAL = "virtualmachineimages"
+VIRTUALMACHINEIMAGEDOWNLOADER_PLURAL = "virtualmachineimagedownloaders"
 VIRTUALMACHINEINSTANCE_PLURAL = "virtualmachineinstances"
 VIRTUALMACHINEBACKUP_PLURAL = "virtualmachinebackups"
 VIRTUALMACHINERESTORE_PLURAL = "virtualmachinerestores"
